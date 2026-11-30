@@ -75,11 +75,11 @@ frac_above_mclass1(land_pts,nnpft),                                            &
               !  frac_above at the moment each PFT's lowest mass class was
               !  processed (see veg3_canopy_frac).
 growth_up(nmasst),                                                             &
-              !  Positive structural growth of each mass class, summed over
-              !  the intra- and inter-PFT groups. [kg C m-2 s-1]
+              !  Positive structural growth of each mass class.
+              !  [kg C m-2 s-1]
 growth_down(nmasst)
-              !  Magnitude of negative structural growth of each mass class,
-              !  summed over the intra- and inter-PFT groups. [kg C m-2 s-1]
+              !  Magnitude of negative structural growth of each mass class.
+              !  [kg C m-2 s-1]
 
 
 !End of headers
@@ -98,19 +98,14 @@ DO l = 1,land_pts
           * veg_state%frac(l,j))
     END DO
 
-    ! Growth and shrinkage of the intra- and inter-PFT groups are kept apart
-    ! so that opposite signs are not averaged before forming class fluxes.
+    ! All plants, intra- and inter-PFT overlapped, share one growth rate.
     growth_up(:)   = 0.0
     growth_down(:) = 0.0
     DO k = 1, red_parms%mclass(n)
-      growth_up(k) = red_state%plantNumDensity_intra(l,n,k)                    &
-                     * MAX(0.0, red_state%g_mass_intra(l,n,k))                 &
-                     + red_state%plantNumDensity_inter(l,n,k)                  &
-                     * MAX(0.0, red_state%g_mass_inter(l,n,k))
-      growth_down(k) = red_state%plantNumDensity_intra(l,n,k)                  &
-                       * MAX(0.0, -red_state%g_mass_intra(l,n,k))              &
-                       + red_state%plantNumDensity_inter(l,n,k)                &
-                       * MAX(0.0, -red_state%g_mass_inter(l,n,k))
+      growth_up(k) = red_state%plantNumDensity(l,n,k)                          &
+                     * MAX(0.0, red_state%g_mass(l,n,k))
+      growth_down(k) = red_state%plantNumDensity(l,n,k)                        &
+                       * MAX(0.0, -red_state%g_mass(l,n,k))
     END DO
 
     ! Update the PFT number density, using growth/P_s/mort precomputed by
@@ -181,10 +176,10 @@ SUBROUTINE update_pft_size_structure(                                          &
 !   growth, shrinkage, recruitment and mortality.
 !
 ! Method:
-!   Upward and downward fluxes are formed from the summed positive and
-!   negative growth of the overlap groups, so a class can grow and shrink at
-!   once. All outflows from a class are scaled together so that the class
-!   cannot be exhausted, conserving plants. The demographic litter is the
+!   Upward or downward fluxes are formed from the positive or negative
+!   growth of each class. All outflows from a class are scaled together so
+!   that the class cannot be exhausted, conserving plants. The demographic
+!   litter is the
 !   part of the assimilate not retained in the population.
 
 IMPLICIT NONE

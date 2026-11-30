@@ -194,8 +194,8 @@ SUBROUTINE veg3_canopy_intra_inter_density(land_pts, nnpft, nmasst,            &
 ! Description:
 !   Splits each mass class into the plants not overlapped by other PFTs
 !   (intra, including same-PFT stacking) and those overlapped (inter).
-!   intra = CAI_intra_mass / crwn_area_mass, inter = rest. These groups
-!   drive the two-stream growth in veg3_red_assimilate_partition.
+!   intra = CAI_intra_mass / crwn_area_mass, inter = rest. The intra group
+!   sets the per-plant NPP in veg3_red_assimilate_partition.
 
 IMPLICIT NONE
 

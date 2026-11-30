@@ -9746,7 +9746,7 @@ DATA metadata(753) / var_metadata(                                             &
 ! Variable type
     var_type_nmasst,                                                           &
 ! Long name
-    "NPP per individual of the intra-PFT group in each mass class",            &
+    "NPP per individual in each mass class (from the intra-PFT group)",        &
 ! Units
     "kg s-1"                                                                   &
   ) /
@@ -9764,41 +9764,93 @@ DATA metadata(754) / var_metadata(                                             &
     "kg s-1"                                                                   &
   ) /
 !-----------------------------------------------------------------------------
-! Metadata for g_mass_intra
+! Metadata for g_mass
 !-----------------------------------------------------------------------------
 DATA metadata(755) / var_metadata(                                             &
 ! String identifier
-    'g_mass_intra',                                                            &
+    'g_mass',                                                                  &
 ! Variable type
     var_type_nmasst,                                                           &
 ! Long name
-    "Net structural growth per individual, intra-PFT group",                   &
-! Units
-    "kg s-1"                                                                   &
-  ) /
-!-----------------------------------------------------------------------------
-! Metadata for g_mass_inter
-!-----------------------------------------------------------------------------
-DATA metadata(756) / var_metadata(                                             &
-! String identifier
-    'g_mass_inter',                                                            &
-! Variable type
-    var_type_nmasst,                                                           &
-! Long name
-    "Net structural growth per individual, inter-PFT group",                   &
+    "Net structural growth per individual in each mass class",                 &
 ! Units
     "kg s-1"                                                                   &
   ) /
 !-----------------------------------------------------------------------------
 ! Metadata for mort_starv
 !-----------------------------------------------------------------------------
-DATA metadata(757) / var_metadata(                                             &
+DATA metadata(756) / var_metadata(                                             &
 ! String identifier
     'mort_starv',                                                              &
 ! Variable type
     var_type_nmasst,                                                           &
 ! Long name
     "Carbon-starvation mortality rate in each mass class",                     &
+! Units
+    "s-1"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for npp_dr_inter
+!-----------------------------------------------------------------------------
+DATA metadata(757) / var_metadata(                                             &
+! String identifier
+    'npp_dr_inter',                                                            &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "NPP driving RED from plants overlapped by other PFTs",                    &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for frac_mass
+!-----------------------------------------------------------------------------
+DATA metadata(758) / var_metadata(                                             &
+! String identifier
+    'frac_mass',                                                               &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Overlap-corrected top-down fraction of each mass class",                  &
+! Units
+    "1"                                                                        &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for cai_mass
+!-----------------------------------------------------------------------------
+DATA metadata(759) / var_metadata(                                             &
+! String identifier
+    'cai_mass',                                                                &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Crown area index of each mass class",                                     &
+! Units
+    "m2 m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort
+!-----------------------------------------------------------------------------
+DATA metadata(760) / var_metadata(                                             &
+! String identifier
+    'mort',                                                                    &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Total mortality rate in each mass class",                                 &
+! Units
+    "s-1"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort_dstrb
+!-----------------------------------------------------------------------------
+DATA metadata(761) / var_metadata(                                             &
+! String identifier
+    'mort_dstrb',                                                              &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Disturbance mortality rate in each mass class",                           &
 ! Units
     "s-1"                                                                      &
   ) /

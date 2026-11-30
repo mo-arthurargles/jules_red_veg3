@@ -1457,16 +1457,32 @@ CASE ( 'litter_mass' )
   cube_land = cube_from_array(red_state%litter_mass)
   cube = map_from_land(cube_land)
 
-CASE ( 'g_mass_intra' )
-  cube_land = cube_from_array(red_state%g_mass_intra)
-  cube = map_from_land(cube_land)
-
-CASE ( 'g_mass_inter' )
-  cube_land = cube_from_array(red_state%g_mass_inter)
+CASE ( 'g_mass' )
+  cube_land = cube_from_array(red_state%g_mass)
   cube = map_from_land(cube_land)
 
 CASE ( 'mort_starv' )
   cube_land = cube_from_array(red_state%mort_starv)
+  cube = map_from_land(cube_land)
+
+CASE ( 'npp_dr_inter' )
+  cube_land = cube_from_array(veg_state%npp_dr_inter)
+  cube = map_from_land(cube_land)
+
+CASE ( 'frac_mass' )
+  cube_land = cube_from_array(red_state%frac_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'cai_mass' )
+  cube_land = cube_from_array(red_state%CAI_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'mort' )
+  cube_land = cube_from_array(red_state%mort)
+  cube = map_from_land(cube_land)
+
+CASE ( 'mort_dstrb' )
+  cube_land = cube_from_array(red_state%mort_dstrb)
   cube = map_from_land(cube_land)
 
 CASE ( 'npp' )

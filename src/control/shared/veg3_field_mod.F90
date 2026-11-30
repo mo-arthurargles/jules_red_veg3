@@ -63,7 +63,8 @@ TYPE :: veg_state_type
       npp_acc(:,:),                                                            &
               ! Accumulated NPP. (kg C m-2 s-1)
       npp_dr_out(:,:),                                                         &
-              ! A diagnostic NPP variable driving RED. (kg C m-2 (360d)-1)
+              ! NPP driving RED for the whole population (intra- plus
+              ! inter-PFT groups) per PFT area fraction. (kg C m-2 (360d)-1)
       frac(:,:),                                                               &
               ! Gridbox area fraction of each tile type including PFTs.
       phen(:,:),                                                               &
@@ -114,6 +115,10 @@ TYPE :: veg_state_type
             ! non-PFT tiles: urban/lake/ice). Static. (-)
     cai(:,:),                                                                  &
             ! PFT crown area index (CAI) (m2 m-2)
+    npp_dr_inter(:,:),                                                         &
+            ! Part of npp_dr_out from the inter-PFT group, applying the
+            ! intra-PFT per-plant NPP to plants overlapped by other PFTs.
+            ! Not seen by the surface exchange. (kg C m-2 (360d)-1)
     vegCpft_intra(:,:),                                                        &
             ! Intra-PFT carbon density per exposed PFT tile area. (kg C m-2)
     leafC_intra(:,:),                                                          &
@@ -177,19 +182,14 @@ TYPE :: red_state_type
               !  carbon deficits that cannot be met by shrinking,
               !  precomputed by veg3_red_assimilate_parition_mod. (/s)
     npp_mass(:,:,:),                                                           &
-              !  NPP of an individual intra-PFT plant in each mass class;
-              !  inter-PFT plants receive none. (kgC s-1)
+              !  NPP of an individual plant in each mass class, diagnosed
+              !  from the intra-PFT group and applied to all plants. (kgC s-1)
     litter_mass(:,:,:),                                                        &
               !  Local litterfall (leaf, root and wood turnover) of an
               !  individual plant in each mass class. (kgC s-1)
-    g_mass_intra(:,:,:),                                                       &
-              !  Structural growth of an individual intra-PFT plant:
-              !  npp_mass - litter_mass - recruitment share. (kgC s-1)
-    g_mass_inter(:,:,:),                                                       &
-              !  Structural growth of an individual inter-PFT plant:
-              !  -litter_mass. (kgC s-1)
     g_mass(:,:,:),                                                             &
-              !  Population-mean individual growth across plant mass,
+              !  Net structural growth of an individual plant across plant
+              !  mass: npp_mass - litter_mass - recruitment share,
               !  precomputed by veg3_red_assimilate_parition_mod. (kgC s-1)
     P_s(:,:),                                                                  &
               !  Gridbox carbon assimilate devoted to recruitment, precomputed
@@ -270,6 +270,7 @@ ALLOCATE(veg_state%litCpft     ( land_pts, nnpft) )
 ALLOCATE(veg_state%litC         ( land_pts) )
 ALLOCATE(veg_state%mort_litC    ( land_pts, nnpft) )
 ALLOCATE(veg_state%cai          ( land_pts, nnpft) )
+ALLOCATE(veg_state%npp_dr_inter ( land_pts, nnpft) )
 ALLOCATE(veg_state%vegCpft_intra ( land_pts, nnpft) )
 ALLOCATE(veg_state%leafC_intra   ( land_pts, nnpft) )
 ALLOCATE(veg_state%rootC_intra   ( land_pts, nnpft) )
@@ -305,6 +306,7 @@ veg_state%litCpft(:,:)         = 0.0
 veg_state%litC(:)              = 0.0
 veg_state%mort_litC(:,:)       = 0.0
 veg_state%cai(:,:)             = 0.0
+veg_state%npp_dr_inter(:,:)    = 0.0
 veg_state%vegCpft_intra(:,:)   = 0.0
 veg_state%leafC_intra(:,:)     = 0.0
 veg_state%rootC_intra(:,:)     = 0.0
@@ -333,8 +335,6 @@ ALLOCATE(red_state%plantNumDensity_inter (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort_starv         (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%npp_mass           (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%litter_mass        (land_pts, nnpft, nmasst ))
-ALLOCATE(red_state%g_mass_intra       (land_pts, nnpft, nmasst ))
-ALLOCATE(red_state%g_mass_inter       (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%g_mass             (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%P_s                (land_pts, nnpft ))
 ALLOCATE(red_state%P_a                 (land_pts, nnpft ))
@@ -364,8 +364,6 @@ red_state%plantNumDensity_inter(:,:,:) = 0.0
 red_state%mort_starv(:,:,:)       = 0.0
 red_state%npp_mass(:,:,:)         = 0.0
 red_state%litter_mass(:,:,:)      = 0.0
-red_state%g_mass_intra(:,:,:)     = 0.0
-red_state%g_mass_inter(:,:,:)     = 0.0
 red_state%g_mass(:,:,:)           = 0.0
 red_state%P_s(:,:)                = 0.0
 red_state%P_a(:,:)                = 0.0
@@ -871,6 +869,7 @@ DO n = 1,nnpft
           'carbon fluxes. Check RED minimum fractions.')
       END IF
       veg_state%npp_dr_out(l,n) = veg_state%npp_dr_out(l,n) * area_scale
+      veg_state%npp_dr_inter(l,n) = veg_state%npp_dr_inter(l,n) * area_scale
       veg_state%leaf_litC(l,n) = veg_state%leaf_litC(l,n) * area_scale
       veg_state%root_litC(l,n) = veg_state%root_litC(l,n) * area_scale
       veg_state%wood_litC(l,n) = veg_state%wood_litC(l,n) * area_scale

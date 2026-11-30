@@ -234,6 +234,8 @@ frac_before(land_pts,nnpft),                                                   &
 mort_add(land_pts,nnpft,nmasst)
     ! mortality above baseline (/m2)
 
+INTEGER :: l,n
+
 !End of headers
 
 !Initialise Arrays
@@ -281,9 +283,6 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   npp_dr = veg_state%npp_acc / veg3_ctrl%dt_red
 
-  ! Record driving npp_dr and convert to s-1 -> (360 days)-1
-  veg_state%npp_dr_out(:,:) = npp_dr * rsec_per_day * 360
-
   ! Reset accumulation to zero - note this can be used to pass a negative flux
   ! back to JULES.
   veg_state%npp_acc(:,:)=0.0
@@ -306,6 +305,23 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
   ! and overlap groups, diagnosing carbon-starvation mortality.
   CALL veg3_red_assimilate_partition(land_pts,nnpft,red_parms,npp_dr,          &
     frac_before,red_state)
+
+  ! The intra-PFT per-plant NPP is also applied to the inter-PFT group, so
+  ! the NPP driving RED is reaggregated over the whole population, per top-
+  ! down tile area, and converted from s-1 to (360 days)-1.
+  veg_state%npp_dr_inter(:,:) = 0.0
+  DO n = 1,nnpft
+    DO l = 1,land_pts
+      IF (frac_before(l,n) > 0.0) THEN
+        veg_state%npp_dr_inter(l,n) = SUM(                                     &
+          red_state%plantNumDensity_inter(l,n,1:red_parms%mclass(n))           &
+          * red_state%npp_mass(l,n,1:red_parms%mclass(n)))                     &
+          / frac_before(l,n) * rsec_per_day * 360.0
+      END IF
+    END DO
+  END DO
+  veg_state%npp_dr_out(:,:) = npp_dr * rsec_per_day * 360.0                    &
+                              + veg_state%npp_dr_inter(:,:)
 
   ! Estimate total mortality (baseline + disturbance + starvation) ahead of
   ! dynamics
