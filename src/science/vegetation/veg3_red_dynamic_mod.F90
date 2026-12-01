@@ -18,7 +18,7 @@ MODULE veg3_red_dynamic_mod
 IMPLICIT NONE
 
 PRIVATE
-PUBLIC :: veg3_red_dynamic
+PUBLIC :: veg3_red_dynamic, veg3_red_competition_shade
 
 CHARACTER(LEN=*), PARAMETER, PRIVATE :: ModuleName='VEG3_RED_DYNAMIC_MOD'
 
@@ -39,6 +39,10 @@ SUBROUTINE veg3_red_dynamic(                                                   &
 !Only get the data structures - the data comes through the calling tree
 USE veg3_parm_mod,ONLY:  red_parm_type, veg3_ctrl_type
 USE veg3_field_mod,ONLY:  veg_state_type, red_state_type
+USE jules_surface_types_mod, ONLY: c3_crop, c4_crop, c3_pasture, c4_pasture
+USE jules_vegetation_mod, ONLY: l_landuse
+USE parkind1, ONLY: jprb, jpim
+USE yomhook, ONLY: lhook, dr_hook
 
 IMPLICIT NONE
 
@@ -65,8 +69,11 @@ dt_red
 !-----------------------------------------------------------------------------
 !Local Vars
 !-----------------------------------------------------------------------------
-INTEGER                ::l,n,k,j
+INTEGER                ::l,n,k
 INTEGER :: i
+INTEGER(KIND=jpim), PARAMETER :: zhook_in = 0, zhook_out = 1
+REAL(KIND=jprb) :: zhook_handle
+CHARACTER(LEN=*), PARAMETER :: RoutineName='VEG3_RED_DYNAMIC'
 REAL :: germination
               !  Competition-limited seed germination rate. [s-1]
 
@@ -82,6 +89,7 @@ growth_down(nmasst)
 
 
 !End of headers
+IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_in, zhook_handle)
 
 ! Initialise vars
 veg_state%mort_litC(:,:)    = 0.0
@@ -90,26 +98,31 @@ red_state%seedC_in = 0.0
 red_state%seedC_out = 0.0
 red_state%seedC_loss = 0.0
 red_state%seedC_floor = 0.0
+red_state%luc_c_ag(:,:) = 0.0
+
+CALL veg3_red_competition_shade(land_pts, nnpft, red_parms, veg_state,         &
+                                frac_shade)
 
 ! Pass 1: update each PFT's size structure (growth/mortality) independently.
 ! mort_litC remains gridbox-normalised at this point.
 DO i = 1,veg_index_pts
   l = veg_index(i)
   DO n = 1,nnpft
-    !Estimate the inter-PFT competition.
-    DO j = 1, nnpft
-      frac_shade(l,n) = MIN(1.0,frac_shade(l,n) + red_parms%comp_coef(n,j)     &
-          * veg_state%frac(l,j))
-    END DO
     germination = 0.0
     IF (red_state%g_mass(l,n,1) > 0.0)                                         &
       germination = red_parms%germ_seed(n) * (1.0 - frac_shade(l,n))
+    IF (l_landuse .AND. ((n == c3_crop .OR. n == c4_crop) .AND.                &
+                         veg_state%frac_agr(l) > 0.0))                         &
+      germination = red_parms%germ_seed(n)
+    IF (l_landuse .AND. ((n == c3_pasture .OR. n == c4_pasture) .AND.          &
+                         veg_state%frac_pas(l) > 0.0))                         &
+      germination = red_parms%germ_seed(n)
     CALL update_seed_pool(dt_red, red_parms%mass0(n),                          &
       red_parms%seedC_min(n), red_state%P_s(l,n), germination,                 &
       red_state%mort_seed(l,n),                                                &
       red_state%seedNumDensity(l,n), red_state%seedC_out(l,n),                 &
       red_state%seedC_loss(l,n), red_state%seedC_floor(l,n))
-    red_state%seedC_in(l,n) = red_state%P_s(l,n)
+    red_state%seedC_in(l,n) = red_state%P_s(l,n) + red_state%luc_sow_c(l,n)
 
     ! All plants, intra- and inter-PFT overlapped, share one growth rate.
     growth_up(:)   = 0.0
@@ -129,12 +142,14 @@ DO i = 1,veg_index_pts
       !IN fields
       red_state%seedC_out(l,n),                                                &
       red_state%mort(l,n,1:red_parms%mclass(n)),                               &
+      red_state%mort_luc(l,n,1:red_parms%mclass(n)),                           &
       growth_up(1:red_parms%mclass(n)), growth_down(1:red_parms%mclass(n)),    &
       red_state%mass_cohort(n,1:red_parms%mclass(n)),                          &
+      red_state%froot_mass(n,1:red_parms%mclass(n)),                           &
       !INOUT state
       red_state%plantNumDensity(l,n,1:red_parms%mclass(n)),                    &
       !OUT diagnostics
-      veg_state%mort_litC(l,n)                                                 &
+      veg_state%mort_litC(l,n), red_state%luc_c_ag(l,n)                        &
       )
     veg_state%mort_litC(l,n) = veg_state%mort_litC(l,n)                        &
                                 + red_state%seedC_loss(l,n)
@@ -154,19 +169,63 @@ DO n = 1,nnpft
   END DO
 END DO
 
+IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_out,               &
+                         zhook_handle)
 END SUBROUTINE veg3_red_dynamic
 !-----------------------------------------------------------------------------
+
+SUBROUTINE veg3_red_competition_shade(land_pts, nnpft, red_parms,              &
+                                      veg_state, frac_shade)
+
+! Description:
+!   Diagnoses seedling shading across all competing PFTs.
+!
+! Method:
+!   Sum the configured inter-PFT competition weights against each PFT's
+!   current canopy fraction.
+USE veg3_parm_mod, ONLY: red_parm_type
+USE veg3_field_mod, ONLY: veg_state_type
+USE parkind1, ONLY: jprb, jpim
+USE yomhook, ONLY: lhook, dr_hook
+
+IMPLICIT NONE
+
+INTEGER, INTENT(IN) :: land_pts, nnpft
+TYPE(red_parm_type), INTENT(IN) :: red_parms
+TYPE(veg_state_type), INTENT(IN) :: veg_state
+REAL, INTENT(OUT) :: frac_shade(land_pts,nnpft)
+
+INTEGER :: l, n, j
+INTEGER(KIND=jpim), PARAMETER :: zhook_in = 0, zhook_out = 1
+REAL(KIND=jprb) :: zhook_handle
+CHARACTER(LEN=*), PARAMETER :: RoutineName='VEG3_RED_COMPETITION_SHADE'
+
+IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_in, zhook_handle)
+frac_shade(:,:) = 0.0
+DO l = 1, land_pts
+  DO n = 1, nnpft
+    DO j = 1, nnpft
+      frac_shade(l,n) = MIN(1.0, frac_shade(l,n) +                             &
+        red_parms%comp_coef(n,j) * veg_state%frac(l,j))
+    END DO
+  END DO
+END DO
+
+IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_out,               &
+                         zhook_handle)
+END SUBROUTINE veg3_red_competition_shade
 
 !-----------------------------------------------------------------------------
 SUBROUTINE update_pft_size_structure(                                          &
                 !IN sizing and control
                 mclass,dt_red,                                                 &
                 !IN fields
-                P_s,mort,growth_up,growth_down,mass_cohort,                    &
+                P_s,mort,mort_luc,growth_up,growth_down,mass_cohort,           &
+                froot_mass,                                                    &
                 !INOUT state
                 plantNumDensity,                                               &
                 !OUT diagnostics
-                mort_litC                                                      &
+                mort_litC,luc_c_ag                                             &
                 )
 
 ! Description:
@@ -200,6 +259,8 @@ P_s,                                                                           &
 mort(mclass),                                                                  &
               !  Total mortality rate across the mass cohorts, precomputed by
               !  veg3_mortality_partition. [s-1]
+mort_luc(mclass),                                                              &
+              !  LUC mortality rate across the mass cohorts. [s-1]
 growth_up(mclass),                                                             &
               !  Positive structural growth of each mass class. [kg C m-2 s-1]
 growth_down(mclass),                                                           &
@@ -207,6 +268,8 @@ growth_down(mclass),                                                           &
               !  [kg C m-2 s-1]
 mass_cohort(mclass)
               !  Mass of an individual member of each mass cohort. [kg C]
+REAL, INTENT(IN) :: froot_mass(mclass)
+              !  Fine-root mass of an individual in each cohort. [kg C]
 
 !-----------------------------------------------------------------------------
 ! Reals with INTENT INOUT
@@ -222,6 +285,8 @@ REAL, INTENT(OUT)    :: mort_litC
               !  Mortality/demographic litter for this PFT, normalised per
               !  unit gridbox area, veg3_red_dynamics renormalises to
               !  PFT canopy area. [kg C m-2 s-1]
+REAL, INTENT(OUT) :: luc_c_ag
+              !  Above-ground carbon removed by LUC. [kg C m-2 s-1]
 
 !-----------------------------------------------------------------------------
 !Local Vars
@@ -237,6 +302,8 @@ flux_down(mclass),                                                             &
               !  [m-2 s-1]
 flux_mort(mclass),                                                             &
               !  Plants lost from each class by mortality. [m-2 s-1]
+flux_mort_luc(mclass),                                                         &
+              !  Plants lost from each class by LUC. [m-2 s-1]
 flux_recruit,                                                                  &
               !  Successful recruits into the lowest class. [m-2 s-1]
 outflow,                                                                       &
@@ -261,6 +328,7 @@ DO k = 1, mclass
   IF (k > 1) flux_down(k) = growth_down(k)                                     &
                             / (mass_cohort(k) - mass_cohort(k-1))
   flux_mort(k) = mort(k) * plantNumDensity(k)
+  flux_mort_luc(k) = MIN(mort_luc(k), mort(k)) * plantNumDensity(k)
 
   ! Prevent the class from being exhausted over a timestep.
   outflow = flux_up(k) + flux_down(k) + flux_mort(k)
@@ -268,9 +336,12 @@ DO k = 1, mclass
     flux_up(k)   = flux_up(k)   * plantNumDensity(k) / (outflow * dt_red)
     flux_down(k) = flux_down(k) * plantNumDensity(k) / (outflow * dt_red)
     flux_mort(k) = flux_mort(k) * plantNumDensity(k) / (outflow * dt_red)
+    flux_mort_luc(k) = flux_mort_luc(k) * plantNumDensity(k) /                 &
+      (outflow * dt_red)
   END IF
 END DO
 
+luc_c_ag = SUM(flux_mort_luc * MAX(0.0, mass_cohort - froot_mass))
 carbon_stored = 0.0
 DO k = 1, mclass
   dplantNumDensity_dt = - flux_up(k) - flux_down(k) - flux_mort(k)

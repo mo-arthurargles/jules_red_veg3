@@ -130,6 +130,27 @@ TYPE :: veg_state_type
     woodC_intra(:,:)
             ! Intra-PFT wood carbon density per exposed PFT tile area.
             ! (kg C m-2)
+  REAL, POINTER ::                                                             &
+    frac_agr(:),                                                               &
+          ! Prescribed agricultural fraction. (-)
+    frac_pas(:),                                                               &
+          ! Prescribed pasture fraction. (-)
+    frac_agr_prev(:),                                                          &
+          ! Agricultural fraction at the previous RED timestep. (-)
+    frac_pas_prev(:),                                                          &
+          ! Pasture fraction at the previous RED timestep. (-)
+    wood_prod_fast(:),                                                         &
+          ! Fast-turnover wood product carbon pool. (kg C m-2)
+    wood_prod_med(:),                                                          &
+          ! Medium-turnover wood product carbon pool. (kg C m-2)
+    wood_prod_slow(:),                                                         &
+          ! Slow-turnover wood product carbon pool. (kg C m-2)
+    wp_fast_in(:), wp_med_in(:), wp_slow_in(:),                                &
+          ! Wood-product carbon input rates. (kg C m-2 (360d)-1)
+    wp_fast_out(:), wp_med_out(:), wp_slow_out(:)
+          ! Wood-product carbon output rates. (kg C m-2 (360d)-1)
+  REAL, POINTER :: lit_c_ag_pft(:,:)
+          ! LUC carbon input to wood products by PFT. (kg C m-2 (360d)-1)
 
 END TYPE veg_state_type
 
@@ -216,6 +237,13 @@ TYPE :: red_state_type
   REAL, ALLOCATABLE :: seedC_floor(:,:)
               !  Carbon added to the seed pool by its minimum-density floor.
               !  (kg C m-2 s-1)
+  REAL, ALLOCATABLE ::                                                         &
+    mort_luc(:,:,:),                                                           &
+            ! Additional LUC mortality rate. (s-1)
+    luc_c_ag(:,:),                                                             &
+            ! LUC above-ground carbon transferred to wood products. (kg C m-2 s-1)
+    luc_sow_c(:,:)
+            ! Carbon added to the seed pool by LUC sowing. (kg C m-2 s-1)
   REAL, POINTER ::                                                             &
     litC_store(:,:),                                                           &
               !  PFT litter retained while the PFT has zero cover, released
@@ -298,6 +326,20 @@ ALLOCATE(veg_state%leafC_intra   ( land_pts, nnpft) )
 ALLOCATE(veg_state%rootC_intra   ( land_pts, nnpft) )
 ALLOCATE(veg_state%woodC_intra   ( land_pts, nnpft) )
 ALLOCATE(veg_state%frac_tile_excl( land_pts) )
+ALLOCATE(veg_state%frac_agr      ( land_pts) )
+ALLOCATE(veg_state%frac_pas      ( land_pts) )
+ALLOCATE(veg_state%frac_agr_prev ( land_pts) )
+ALLOCATE(veg_state%frac_pas_prev ( land_pts) )
+ALLOCATE(veg_state%wood_prod_fast( land_pts) )
+ALLOCATE(veg_state%wood_prod_med ( land_pts) )
+ALLOCATE(veg_state%wood_prod_slow( land_pts) )
+ALLOCATE(veg_state%wp_fast_in    ( land_pts) )
+ALLOCATE(veg_state%wp_med_in     ( land_pts) )
+ALLOCATE(veg_state%wp_slow_in    ( land_pts) )
+ALLOCATE(veg_state%wp_fast_out   ( land_pts) )
+ALLOCATE(veg_state%wp_med_out    ( land_pts) )
+ALLOCATE(veg_state%wp_slow_out   ( land_pts) )
+ALLOCATE(veg_state%lit_c_ag_pft  ( land_pts, nnpft) )
 
 !Initialise
 veg_state%leafC(:,:)           = 0.0
@@ -334,6 +376,20 @@ veg_state%leafC_intra(:,:)     = 0.0
 veg_state%rootC_intra(:,:)     = 0.0
 veg_state%woodC_intra(:,:)     = 0.0
 veg_state%frac_tile_excl(:)    = 0.0
+veg_state%frac_agr(:)          = 0.0
+veg_state%frac_pas(:)          = 0.0
+veg_state%frac_agr_prev(:)     = 0.0
+veg_state%frac_pas_prev(:)     = 0.0
+veg_state%wood_prod_fast(:)    = 0.0
+veg_state%wood_prod_med(:)     = 0.0
+veg_state%wood_prod_slow(:)    = 0.0
+veg_state%wp_fast_in(:)        = 0.0
+veg_state%wp_med_in(:)         = 0.0
+veg_state%wp_slow_in(:)        = 0.0
+veg_state%wp_fast_out(:)       = 0.0
+veg_state%wp_med_out(:)        = 0.0
+veg_state%wp_slow_out(:)       = 0.0
+veg_state%lit_c_ag_pft(:,:)    = 0.0
 
 ! RED
 
@@ -349,6 +405,7 @@ ALLOCATE(red_state%wood_mass           (nnpft, nmasst ))
 ALLOCATE(red_state%plantNumDensity    (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort               (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort_dstrb         (land_pts, nnpft, nmasst ))
+ALLOCATE(red_state%mort_luc           (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%frac_mass          (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%CAI_mass           (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%CAI_intra_mass     (land_pts, nnpft, nmasst ))
@@ -368,6 +425,8 @@ ALLOCATE(red_state%seedC_in           (land_pts, nnpft ))
 ALLOCATE(red_state%seedC_out          (land_pts, nnpft ))
 ALLOCATE(red_state%seedC_loss         (land_pts, nnpft ))
 ALLOCATE(red_state%seedC_floor        (land_pts, nnpft ))
+ALLOCATE(red_state%luc_c_ag           (land_pts, nnpft ))
+ALLOCATE(red_state%luc_sow_c          (land_pts, nnpft ))
 ALLOCATE(red_state%order_pft_desc     (npft_totmclass))
 ALLOCATE(red_state%order_mclass_desc  (npft_totmclass))
 ALLOCATE(red_state%order_pft_asc      (npft_totmclass))
@@ -385,6 +444,7 @@ red_state%wood_mass(:,:)           = 0.0
 red_state%plantNumDensity(:,:,:)  = 0.0
 red_state%mort(:,:,:)             = 0.0
 red_state%mort_dstrb(:,:,:)       = 0.0
+red_state%mort_luc(:,:,:)         = 0.0
 red_state%frac_mass(:,:,:)        = 0.0
 red_state%CAI_mass(:,:,:)         = 0.0
 red_state%CAI_intra_mass(:,:,:)   = 0.0
@@ -404,6 +464,8 @@ red_state%seedC_in(:,:)           = 0.0
 red_state%seedC_out(:,:)          = 0.0
 red_state%seedC_loss(:,:)         = 0.0
 red_state%seedC_floor(:,:)        = 0.0
+red_state%luc_c_ag(:,:)           = 0.0
+red_state%luc_sow_c(:,:)          = 0.0
 red_state%order_pft_desc(:)       = 0
 red_state%order_mclass_desc(:)    = 0
 red_state%order_pft_asc(:)        = 0
@@ -462,6 +524,20 @@ DEALLOCATE(veg_state%litC)
 DEALLOCATE(veg_state%vegC)
 DEALLOCATE(veg_state%npp_gb)
 DEALLOCATE(veg_state%npp_n_gb)
+DEALLOCATE(veg_state%frac_agr)
+DEALLOCATE(veg_state%frac_pas)
+DEALLOCATE(veg_state%frac_agr_prev)
+DEALLOCATE(veg_state%frac_pas_prev)
+DEALLOCATE(veg_state%wood_prod_fast)
+DEALLOCATE(veg_state%wood_prod_med)
+DEALLOCATE(veg_state%wood_prod_slow)
+DEALLOCATE(veg_state%wp_fast_in)
+DEALLOCATE(veg_state%wp_med_in)
+DEALLOCATE(veg_state%wp_slow_in)
+DEALLOCATE(veg_state%wp_fast_out)
+DEALLOCATE(veg_state%wp_med_out)
+DEALLOCATE(veg_state%wp_slow_out)
+DEALLOCATE(veg_state%lit_c_ag_pft)
 
 DEALLOCATE(red_state%plantNumDensity)
 
@@ -512,6 +588,20 @@ IF (l_red .AND. l_triffid) THEN
     progs%seedNumDensity(:,1:SIZE(red_state%seedC,2))
   red_state%litC_store =>                                                      &
     progs%litC_store(:,1:SIZE(red_state%seedC,2))
+  veg_state%frac_agr => trifctl_data%frac_agr_gb
+  veg_state%frac_pas => trif_vars_data%frac_past_gb
+  veg_state%frac_agr_prev => progs%frac_agr_prev_gb
+  veg_state%frac_pas_prev => progs%frac_past_prev_gb
+  veg_state%wood_prod_fast => progs%wood_prod_fast_gb
+  veg_state%wood_prod_med => progs%wood_prod_med_gb
+  veg_state%wood_prod_slow => progs%wood_prod_slow_gb
+  veg_state%wp_fast_in => trif_vars_data%wp_fast_in_gb
+  veg_state%wp_med_in => trif_vars_data%wp_med_in_gb
+  veg_state%wp_slow_in => trif_vars_data%wp_slow_in_gb
+  veg_state%wp_fast_out => trif_vars_data%wp_fast_out_gb
+  veg_state%wp_med_out => trif_vars_data%wp_med_out_gb
+  veg_state%wp_slow_out => trif_vars_data%wp_slow_out_gb
+  veg_state%lit_c_ag_pft => trif_vars_data%lit_c_ag_pft
   veg_state%frac        => ainfo%frac_surft
   veg_state%canht       => progs%canht_pft
   veg_state%lai         => progs%lai_pft
@@ -784,7 +874,7 @@ RETURN
 END SUBROUTINE veg3_field_init
 !-----------------------------------------------------------------------------
 
-SUBROUTINE red_veg3_couple(ainfo, frac_before)
+SUBROUTINE red_veg3_couple(ainfo, frac_before, luc_sow_c, luc_c_ag)
 !-----------------------------------------------------------------------------
 ! Main coupling routine to aggregate between mass tiles to pft properties
 ! provides diagnostics and the main coupling fields back to JULES
@@ -805,6 +895,10 @@ IMPLICIT NONE
 TYPE(ainfo_type),INTENT(IN OUT) :: ainfo
 REAL, INTENT(IN), OPTIONAL :: frac_before(land_pts,nnpft)
         ! PFT fractions saved before dynamics; absent at initialisation.
+REAL, INTENT(IN), OPTIONAL :: luc_sow_c(land_pts,nnpft)
+        ! LUC seed carbon input rate by PFT. (kg C m-2 s-1)
+REAL, INTENT(IN), OPTIONAL :: luc_c_ag(land_pts,nnpft)
+        ! Above-ground LUC carbon sent to wood products. (kg C m-2 s-1)
 
 !Local
 INTEGER :: l,n  ! Index variables.
@@ -818,11 +912,13 @@ REAL :: vegC_pft_new
         ! Whole-PFT carbon, including seeds, per gridbox area. (kg C m-2)
 REAL :: frac_above_mclass1(land_pts,nnpft)
         ! frac_above at the moment each PFT's lowest mass class was
-        ! processed (see veg3_canopy_frac). Unused here.
+        ! processed (see veg3_canopy_frac).
 REAL :: area_scale
         ! Old/new top-down fraction ratio for conserving gridbox fluxes.
 REAL :: npp_pft_gb
         ! Whole-PFT NPP per gridbox area. (kg C m-2 (360d)-1)
+REAL :: luc_c_ag_rate
+        ! Above-ground LUC carbon transfer rate. (kg C m-2 s-1)
 
 !-----------------------------------------------------------------------------
 !end of header
@@ -831,9 +927,9 @@ frac_old(:,:) = veg_state%frac(:,1:nnpft)
 IF (PRESENT(frac_before)) frac_old(:,:) = frac_before(:,:)
 DO n = 1,nnpft
   DO l = 1,land_pts
-    vegC_pft_old(l,n) = SUM(                                                &
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
-      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+    vegC_pft_old(l,n) = SUM(                                                   &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                     &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                        &
       + red_state%seedNumDensity(l,n) * red_parms%mass0(n)
   END DO
 END DO
@@ -843,6 +939,7 @@ veg_state%lai_bal(:,:)  = 0.0
 veg_state%canht(:,:)    = 0.0
 veg_state%vegC(:) = 0.0
 veg_state%litC(:) = 0.0
+veg_state%lit_c_ag_pft(:,:) = 0.0
 veg_state%npp_n_gb(:) = 0.0
 veg_state%npp_gb(:) = 0.0
 
@@ -891,9 +988,9 @@ DO n = 1,nnpft
 
     ! Seeds are held as woody carbon of the PFT tile.
     red_state%seedC(l,n) = red_state%seedNumDensity(l,n) * red_parms%mass0(n)
-    vegC_pft_new = SUM(                                                      &
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
-      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+    vegC_pft_new = SUM(                                                        &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                     &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                        &
       + red_state%seedC(l,n)
     IF (veg_state%frac(l,n) > 0.0) THEN
       veg_state%vegCpft(l,n) = veg_state%vegCpft(l,n)                          &
@@ -905,6 +1002,14 @@ DO n = 1,nnpft
 
     IF (PRESENT(frac_before)) THEN
       npp_pft_gb = veg_state%npp_dr_out(l,n) * frac_old(l,n)
+      IF (PRESENT(luc_sow_c)) THEN
+        npp_pft_gb = npp_pft_gb + luc_sow_c(l,n) * rsec_per_day * 360.0
+      END IF
+      luc_c_ag_rate = 0.0
+      IF (PRESENT(luc_c_ag)) THEN
+        luc_c_ag_rate = luc_c_ag(l,n)
+        veg_state%lit_c_ag_pft(l,n) = luc_c_ag_rate * rsec_per_day * 360.0
+      END IF
       ! NPP and turnover were evaluated on the old top-down tile area.
       ! Output and soil coupling use the new top-down area, not CAI.
       area_scale = 0.0
@@ -921,7 +1026,7 @@ DO n = 1,nnpft
       ! whole-population carbon change.
       CALL litCpft_implicit(npp_pft_gb, veg_state%frac(l,n),                   &
         vegC_pft_old(l,n), vegC_pft_new, veg3_ctrl%dt_red,                     &
-        red_state%litC_store(l,n), veg_state%litCpft(l,n))
+        luc_c_ag_rate, red_state%litC_store(l,n), veg_state%litCpft(l,n))
     END IF
 
     ! Update bare soil, also subtracts from urban, lake and snow fractions
@@ -1120,7 +1225,7 @@ END SUBROUTINE pft_mean_from_mass_class
 !-----------------------------------------------------------------------------
 
 SUBROUTINE litCpft_implicit(npp_pft_gb, frac_flux, vegC_pft_old,               &
-                             vegC_pft_new, dt, litC_store, litCpft)
+                             vegC_pft_new, dt, luc_c_ag, litC_store, litCpft)
 !-----------------------------------------------------------------------------
 ! Derives the PFT litter flux implicitly from carbon conservation (NPP minus
 ! the change in standing PFT carbon, including seeds), rather than summing
@@ -1144,6 +1249,8 @@ REAL, INTENT(IN)  :: vegC_pft_old, vegC_pft_new
 REAL, INTENT(IN)  :: dt
               !  Vegetation dynamics timestep over which growth was applied
               !  and the PFT carbon changed. (s)
+REAL, INTENT(IN)  :: luc_c_ag
+              ! Above-ground carbon transferred to wood products. (kg C m-2 s-1)
 REAL, INTENT(IN OUT) :: litC_store
               !  Litter retained while the PFT has zero cover.
               !  (kg C m-2 per gridbox area)
@@ -1158,7 +1265,7 @@ REAL :: litC_gb
 !End of header
 
 litC_gb = npp_pft_gb * dt / (rsec_per_day * 360.0)                             &
-          - (vegC_pft_new - vegC_pft_old) + litC_store
+          - (vegC_pft_new - vegC_pft_old) - luc_c_ag * dt + litC_store
 
 IF (frac_flux > 0.0) THEN
   litCpft    = litC_gb / (frac_flux * dt) * rsec_per_day * 360.0

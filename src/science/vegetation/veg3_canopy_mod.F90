@@ -155,18 +155,21 @@ DO l = 1, land_pts
     k = order_mclass_desc(i)
     IF (n == 0) EXIT ! Zero indicates unused memory element in ordered arrays.
 
-    IF (k == 1) frac_above_mclass1(l,n) = frac_above
+    IF (k == 1) THEN
+      frac_above_mclass1(l,n) = frac_above
+    END IF
 
     CAI_mass(l,n,k) = plantNumDensity(l,n,k) * crwn_area_mass(n,k)
 
     ! Gap-fraction overlap, restricted to ground not already claimed by
     ! taller cohorts or excluded tiles/competitor PFTs.
     frac_open = MAX(0.0, 1.0 - frac_above - frac_tile_excl(l))
+    frac_avail = 1.0 - frac_tile_excl(l)
     scaled_cai = k_cai(n) * CAI_mass(l,n,k)
     IF (scaled_cai < small_cover_limit) THEN
       ! Use taylor expansion for small cover fractions, this avoids potenial
       ! numerical issues with very small values of scaled_cai.
-      own_cover = scaled_cai * (1.0 - scaled_cai * (0.5 - scaled_cai *       &
+      own_cover = scaled_cai * (1.0 - scaled_cai * (0.5 - scaled_cai *         &
         (1.0 / 6.0 - scaled_cai / 24.0)))
     ELSE
       own_cover = 1.0 - EXP(-scaled_cai)
@@ -176,7 +179,6 @@ DO l = 1, land_pts
     ! Crowns are assumed spread over all ground not reserved for other
     ! tiles/PFTs; only those over ground not covered by taller other-PFT
     ! cover (frac_open plus same-PFT taller cover) are retained.
-    frac_avail = 1.0 - frac_tile_excl(l)
     IF (frac_avail > 0.0) THEN
       CAI_intra_mass(l,n,k) = CAI_mass(l,n,k) *                                &
                               MIN(1.0, (frac_open + frac(l,n)) / frac_avail)

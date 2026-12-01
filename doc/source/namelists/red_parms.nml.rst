@@ -6,6 +6,21 @@ parameters relevant to the Robust Ecosystem Demography submodel
 `(RED version 1.0) <https://gmd.copernicus.org/articles/13/4067/2020/>`_.
 Activate RED in the :nml:mem:`JULES_VEGETATION::l_red`.
 
+Net land-use change
+-------------------
+
+With :nml:mem:`JULES_VEGETATION::l_landuse`, RED applies net land-use change
+each dynamics timestep. Expansion uses bare soil before clearing natural
+vegetation; crop/pasture conversion clears the shrinking managed type.
+Abandonment leaves vegetation to compete naturally. Managed cover is not
+capped at prescribed fractions.
+
+Crop top-up and pasture expansion sow only the C3 or C4 type whose natural
+grass has greater carbon density per unit of its own canopy area (C3 on ties
+or if neither grass is present). Existing vegetation and seeds are retained.
+Sown carbon is an external input; cleared above-ground carbon enters wood
+products and roots enter litter.
+
 ``RED_PARMS`` namelist members
 ------------------------------
 

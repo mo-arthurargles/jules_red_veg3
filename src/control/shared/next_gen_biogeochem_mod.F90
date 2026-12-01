@@ -182,6 +182,9 @@ USE ancil_info,      ONLY: ainfo_type
 USE veg3_red_dynamic_mod,              ONLY: veg3_red_dynamic
 USE veg3_red_assimilate_parition_mod,  ONLY: veg3_red_assimilate_partition
 USE veg3_mortality_partition_mod,      ONLY: veg3_mortality_partition
+USE veg3_luc_mod,                      ONLY: veg3_mort_luc_net, veg3_sow_luc
+USE jules_vegetation_mod,              ONLY: l_landuse
+USE woodprod_mod,                      ONLY: woodprod
 
 !Access some parameters direct from module
 USE conversions_mod, ONLY: rsec_per_day
@@ -325,8 +328,18 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   ! Estimate total mortality (baseline + disturbance + starvation) ahead of
   ! dynamics
+  IF (l_landuse) THEN
+    CALL veg3_mort_luc_net(veg3_ctrl%dt_red,veg_index_pts,veg_index,land_pts,  &
+      red_parms,veg_state,red_state,mort_add)
+    red_state%mort_luc(:,:,:) = mort_add(:,:,:)
+  ELSE
+    red_state%mort_luc(:,:,:) = 0.0
+  END IF
   CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
     red_state)
+
+  IF (l_landuse) CALL veg3_sow_luc(veg3_ctrl%dt_red,land_pts,veg_index_pts,    &
+    veg_index,nnpft,red_parms,veg_state,red_state)
 
   CALL veg3_red_dynamic(                                                       &
                   !IN control vars
@@ -340,7 +353,25 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
                   )
 
   !Update Vegetation State
-  CALL red_veg3_couple(ainfo,frac_before)
+  CALL red_veg3_couple(ainfo,frac_before,red_state%luc_sow_c,                  &
+                       red_state%luc_c_ag)
+
+  IF (l_landuse) THEN
+    veg_state%wp_fast_in(:) = 0.0
+    veg_state%wp_med_in(:) = 0.0
+    veg_state%wp_slow_in(:) = 0.0
+    veg_state%wp_fast_out(:) = 0.0
+    veg_state%wp_med_out(:) = 0.0
+    veg_state%wp_slow_out(:) = 0.0
+    CALL woodprod(land_pts,veg_index_pts,veg_index,                            &
+      rsec_per_day*360.0/veg3_ctrl%dt_red,veg_state%lit_c_ag_pft,              &
+      veg_state%wood_prod_fast,veg_state%wood_prod_med,                        &
+      veg_state%wood_prod_slow,veg_state%wp_fast_in,veg_state%wp_med_in,       &
+      veg_state%wp_slow_in,veg_state%wp_fast_out,veg_state%wp_med_out,         &
+      veg_state%wp_slow_out)
+    veg_state%frac_agr_prev(:) = veg_state%frac_agr(:)
+    veg_state%frac_pas_prev(:) = veg_state%frac_pas(:)
+  END IF
 
   !Partition Density Dependent Litter
 

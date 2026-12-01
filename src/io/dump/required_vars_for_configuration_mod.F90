@@ -4,7 +4,8 @@
 ! For further details please refer to the file COPYRIGHT.txt
 ! which you should have received as part of this distribution.
 ! *****************************COPYRIGHT**************************************
-
+! Some of the content of this file has been produced with the assistance of
+! Met Office Github Copilot Enterprise.
 
 MODULE required_vars_for_configuration_mod
 
@@ -236,7 +237,7 @@ IF ( l_triffid .AND. l_landuse ) THEN
   CALL add_to_list( 'wood_prod_fast', nvars, identifiers )
   CALL add_to_list( 'wood_prod_med',  nvars, identifiers )
   CALL add_to_list( 'wood_prod_slow', nvars, identifiers )
-  IF (l_trif_crop) THEN
+  IF (l_trif_crop .OR. l_red) THEN
     CALL add_to_list( 'frac_past_prev', nvars, identifiers )
   END IF
   IF (l_trif_biocrop) THEN
