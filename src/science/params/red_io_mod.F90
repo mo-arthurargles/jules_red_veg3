@@ -4,6 +4,9 @@
 ! which you should have received as part of this distribution.
 ! *****************************COPYRIGHT*******************************
 !
+! Some of the content of this file has been produced with the assistance of
+! Met Office Github Copilot Enterprise.
+!
 ! This module contains variables used for reading in red data
 ! and initializations
 
@@ -45,6 +48,20 @@ REAL(KIND=real_jlslsm) ::                                                      &
   phi_g(npft_max) = rmdi,                                                      &
   phi_h(npft_max) = rmdi,                                                      &
   phi_l(npft_max) = rmdi,                                                      &
+  tau_seed_g(npft_max) = 0.04,                                                 &
+              ! Mean seed germination time when assimilate is positive.
+              ! (360days)
+  tau_seed_h(npft_max) = 0.5,                                                  &
+              ! Mean seed hibernation time. (360days)
+  f_rs(npft_max) = 0.35,                                                       &
+              ! Fraction of seeds surviving to germinate without competition
+              ! from established plants (Moore et al., 2023). (-)
+  seedNumDensity_min(npft_max) = rmdi,                                         &
+              ! Minimum gridbox seed number density; derived when omitted.
+              ! (m-2)
+  seedNumDensity_initial(npft_max) = rmdi,                                     &
+              ! Initial gridbox seed number density; defaults to
+              ! seedNumDensity_min. (m-2)
   k_cai(npft_max) = 1.25
               ! PFT crown overlap coefficient used to determine the total PFT
               ! canopy area / vegetation fraction. (-)
@@ -55,7 +72,8 @@ REAL(KIND=real_jlslsm) ::                                                      &
 NAMELIST  / jules_red /                                                        &
                       alpha_recrt, crwn_area0, dom_order,  height0, lai_bal0,  &
                       mass0, massi, mclass, mort_base, phi_a, phi_g, phi_h,    &
-                      phi_l, k_cai, nmasst
+                      phi_l, k_cai, nmasst, tau_seed_g, tau_seed_h, f_rs,      &
+                      seedNumDensity_min, seedNumDensity_initial
 
 CHARACTER(LEN=*), PARAMETER, PRIVATE :: ModuleName='RED_IO'
 
@@ -98,6 +116,16 @@ WRITE(lineBuffer,*)' k_cai = ',k_cai
 CALL jules_print('red_io',lineBuffer)
 WRITE(lineBuffer,*)' nmasst = ',nmasst
 CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' tau_seed_g = ',tau_seed_g
+CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' tau_seed_h = ',tau_seed_h
+CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' f_rs = ',f_rs
+CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' seedNumDensity_min = ',seedNumDensity_min
+CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' seedNumDensity_initial = ',seedNumDensity_initial
+CALL jules_print('red_io',lineBuffer)
 CALL jules_print('red_io',                                                     &
     '- - - - - - end of namelist - - - - - -')
 
@@ -137,7 +165,7 @@ CHARACTER(LEN=errormessagelength) :: iomessage
 ! set number of each type of variable in my_namelist type
 INTEGER, PARAMETER :: no_of_types = 2
 INTEGER, PARAMETER :: n_int = 2 * npft_max + 1
-INTEGER, PARAMETER :: n_real = 12 * npft_max
+INTEGER, PARAMETER :: n_real = 17 * npft_max
 
 TYPE :: my_namelist
   SEQUENCE
@@ -156,6 +184,11 @@ TYPE :: my_namelist
   REAL(KIND=real_jlslsm) :: phi_h(npft_max)
   REAL(KIND=real_jlslsm) :: phi_l(npft_max)
   REAL(KIND=real_jlslsm) :: k_cai(npft_max)
+  REAL(KIND=real_jlslsm) :: tau_seed_g(npft_max)
+  REAL(KIND=real_jlslsm) :: tau_seed_h(npft_max)
+  REAL(KIND=real_jlslsm) :: f_rs(npft_max)
+  REAL(KIND=real_jlslsm) :: seedNumDensity_min(npft_max)
+  REAL(KIND=real_jlslsm) :: seedNumDensity_initial(npft_max)
 END TYPE my_namelist
 
 TYPE (my_namelist) :: my_nml
@@ -188,6 +221,11 @@ IF (mype == 0) THEN
   my_nml % phi_l       = phi_l
   my_nml % k_cai       = k_cai
   my_nml % nmasst      = nmasst
+  my_nml % tau_seed_g = tau_seed_g
+  my_nml % tau_seed_h = tau_seed_h
+  my_nml % f_rs = f_rs
+  my_nml % seedNumDensity_min = seedNumDensity_min
+  my_nml % seedNumDensity_initial = seedNumDensity_initial
 
 END IF
 
@@ -210,6 +248,11 @@ IF (mype /= 0) THEN
   phi_l       = my_nml % phi_l
   k_cai       = my_nml % k_cai
   nmasst      = my_nml % nmasst
+  tau_seed_g = my_nml % tau_seed_g
+  tau_seed_h = my_nml % tau_seed_h
+  f_rs = my_nml % f_rs
+  seedNumDensity_min = my_nml % seedNumDensity_min
+  seedNumDensity_initial = my_nml % seedNumDensity_initial
 
 END IF
 

@@ -725,6 +725,34 @@ CASE ( 'plantNumDensity' )
   cube_land = cube_from_array(progs%plantNumDensity)
   cube = map_from_land(cube_land)
 
+CASE ( 'seedNumDensity' )
+  cube_land = cube_from_array(progs%seedNumDensity)
+  cube = map_from_land(cube_land)
+
+CASE ( 'litC_store' )
+  cube_land = cube_from_array(progs%litC_store)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC' )
+  cube_land = cube_from_array(red_state%seedC)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_in' )
+  cube_land = cube_from_array(red_state%seedC_in * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_out' )
+  cube_land = cube_from_array(red_state%seedC_out * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_loss' )
+  cube_land = cube_from_array(red_state%seedC_loss * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_floor' )
+  cube_land = cube_from_array(red_state%seedC_floor * secs_per_360days)
+  cube = map_from_land(cube_land)
+
 CASE ( 'fprf' )
   IF ( nsoilt == 1) THEN
     cube_land = cube_from_array(sf_diag%fprf)

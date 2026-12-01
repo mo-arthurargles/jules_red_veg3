@@ -352,6 +352,16 @@ DO i = 1,nvars
       END DO
     END DO
 
+  CASE ( 'seedNumDensity' )
+    DO n = 1,npft
+      CALL gather_land_field(progs%seedNumDensity(:,n), global_data_2d(:,n))
+    END DO
+
+  CASE ( 'litC_store' )
+    DO n = 1,npft
+      CALL gather_land_field(progs%litC_store(:,n), global_data_2d(:,n))
+    END DO
+
   CASE ( 'plantNumDensity' )
     DO n = 1,npft
       DO m = 1,nmasst
@@ -987,7 +997,8 @@ DO i = 1,nvars
 
       ! If it is a variable with one levels dimension, write the appropriate
       ! number of levels to global_data_2d.
-    CASE ( 'canht', 'lai', 'years_since_harvest', 'harvest_doy', 'f_nsc')
+    CASE ( 'canht', 'lai', 'years_since_harvest', 'harvest_doy', 'f_nsc',      &
+           'seedNumDensity', 'litC_store' )
       CALL file_write_var(FILE, var_ids(i), global_data_2d(:,1:npft))
 
     CASE ( 'cropdvi', 'croprootc', 'cropharvc', 'cropreservec',                &

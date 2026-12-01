@@ -67,6 +67,7 @@ USE cube_interp_climatology_data_mod, ONLY:                                    &
 USE jules_surface_types_mod, ONLY: ncpft, nnpft, npft
 
 USE cable_fields_mod, ONLY: progs_cbl_vars
+USE veg3_parm_mod, ONLY: red_parms
 
 IMPLICIT NONE
 
@@ -94,6 +95,7 @@ REAL :: years_since_harvest_real(land_pts, npft)
 REAL :: co2_tmp(land_pts)
 
 REAL, ALLOCATABLE :: frac_cpft(:, :)
+INTEGER :: seed_pft
 
 !-----------------------------------------------------------------------------
 
@@ -1532,6 +1534,28 @@ CASE ( 'frac_c_label_pool_soilt' )
     CALL cube_get_data(cube_land, progs%frac_c_label_pool_soilt(:,:,:,:))
   ELSE
     progs%frac_c_label_pool_soilt(:,:,:,:) = const_val
+  END IF
+
+CASE ( 'seedNumDensity' )
+  IF (PRESENT(cube)) THEN
+    cube_land = map_to_land(cube)
+    CALL cube_get_data(cube_land, progs%seedNumDensity)
+  ELSE IF (ABS(const_val + 1.0) < EPSILON(1.0)) THEN
+    progs%seedNumDensity = 0.0
+    DO seed_pft = 1,nnpft
+      progs%seedNumDensity(:,seed_pft) =                                       &
+        red_parms%seedNumDensity_initial(seed_pft)
+    END DO
+  ELSE
+    progs%seedNumDensity = const_val
+  END IF
+
+CASE ( 'litC_store' )
+  IF ( PRESENT(cube) ) THEN
+    cube_land = map_to_land(cube)
+    CALL cube_get_data(cube_land, progs%litC_store)
+  ELSE
+    progs%litC_store = const_val
   END IF
 
 CASE ( 'plantNumDensity' )

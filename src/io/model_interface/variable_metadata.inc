@@ -9854,4 +9854,95 @@ DATA metadata(761) / var_metadata(                                             &
 ! Units
     "s-1"                                                                      &
   ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedNumDensity
+!-----------------------------------------------------------------------------
+DATA metadata(762) / var_metadata(                                             &
+! String identifier
+    'seedNumDensity',                                                          &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed number density per gridbox area",                                &
+! Units
+    "m-2"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC
+!-----------------------------------------------------------------------------
+DATA metadata(763) / var_metadata(                                             &
+! String identifier
+    'seedC',                                                                   &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon density per gridbox area",                                &
+! Units
+    "kg m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_in
+!-----------------------------------------------------------------------------
+DATA metadata(764) / var_metadata(                                             &
+! String identifier
+    'seedC_in',                                                                &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED reproductive carbon entering the seed pool per gridbox area",         &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_out
+!-----------------------------------------------------------------------------
+DATA metadata(765) / var_metadata(                                             &
+! String identifier
+    'seedC_out',                                                               &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon germinating into recruits per gridbox area",              &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_loss
+!-----------------------------------------------------------------------------
+DATA metadata(766) / var_metadata(                                             &
+! String identifier
+    'seedC_loss',                                                              &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon lost by mortality per gridbox area",                      &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for litC_store
+!-----------------------------------------------------------------------------
+DATA metadata(767) / var_metadata(                                             &
+! String identifier
+    'litC_store',                                                              &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED PFT litter retained while PFT cover is zero, per gridbox area",       &
+! Units
+    "kg m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_floor
+!-----------------------------------------------------------------------------
+DATA metadata(768) / var_metadata(                                             &
+! String identifier
+    'seedC_floor',                                                             &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED carbon added to the seed pool by its minimum-density floor",         &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
 #endif

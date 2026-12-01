@@ -663,6 +663,24 @@ Vegetation carbon and related fluxes
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``plantNumDensity_inter``| Number density of plants overlapped by other PFTs, inter-PFT group ( m\ :sup:`-2` ).              | npft,nmasst|
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedNumDensity``       | Number density of seeds in the RED seed pool, per gridbox area ( m\ :sup:`-2` ).                  | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``litC_store``           | RED PFT litter retained while the PFT cover is zero, per gridbox area (kg m\ :sup:`-2` ).         | npft       |
+|                          | Released to ``litCpft`` once the PFT cover becomes positive. Held in the dump.                    |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC``                | Carbon in the RED seed pool, per gridbox area (kg m\ :sup:`-2` ). Included in ``cv`` and, divided | npft       |
+|                          | by the PFT fraction, in ``c_veg`` and ``woodC``.                                                  |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_in``             | Reproductive carbon entering the RED seed pool, per gridbox area                                  | npft       |
+|                          | (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).                                                         |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_out``            | Seed carbon germinating into recruits, per gridbox area (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ). | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_loss``           | Seed carbon lost by seed mortality, per gridbox area (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).    | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_floor``          | Seed carbon added by the minimum seed density floor, per gridbox area                             | npft       |
+|                          | (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).                                                         |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``npp_mass``             | NPP per individual, diagnosed from the intra-PFT group and applied to all plants                  | npft,nmasst|
 |                          | ( kg s\ :sup:`-1` ).                                                                              |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+

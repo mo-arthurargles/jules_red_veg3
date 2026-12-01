@@ -180,6 +180,11 @@ TYPE :: progs_data_type
     ! Prognostic sea ice form drag roughness length.
   REAL(KIND=real_jlslsm), ALLOCATABLE :: z0m_sice_skin(:,:)
     ! Prognostic sea ice skin roughness length.
+  REAL(KIND=real_jlslsm), ALLOCATABLE :: seedNumDensity(:,:)
+    ! Prognostic RED seed density per gridbox area [m-2]
+  REAL(KIND=real_jlslsm), ALLOCATABLE :: litC_store(:,:)
+    ! Prognostic RED PFT litter retained while the PFT has zero cover,
+    ! per gridbox area [kg C m-2]
   REAL(KIND=real_jlslsm), ALLOCATABLE :: plantNumDensity(:,:,:)
     ! Prognostic cohort contribution towards the total PFT assimilate (/m2)
   REAL(KIND=real_jlslsm), ALLOCATABLE :: t_home_gb(:)
@@ -250,6 +255,8 @@ TYPE :: progs_type
   REAL(KIND=real_jlslsm), POINTER :: z0msea_ij(:,:)
   REAL(KIND=real_jlslsm), POINTER :: z0m_sice_fmd(:,:)
   REAL(KIND=real_jlslsm), POINTER :: z0m_sice_skin(:,:)
+  REAL(KIND=real_jlslsm), POINTER :: seedNumDensity(:,:)
+  REAL(KIND=real_jlslsm), POINTER :: litC_store(:,:)
   REAL(KIND=real_jlslsm), POINTER :: plantNumDensity(:,:,:)
   REAL(KIND=real_jlslsm), POINTER :: t_home_gb(:)
   REAL(KIND=real_jlslsm), POINTER :: t_growth_gb(:)
@@ -426,9 +433,15 @@ progs_data%acclim_ch4(:,:) = 0.0
 
 ! Prognostics for RED scheme
 IF ( l_red ) THEN
+  ALLOCATE(progs_data%seedNumDensity(land_pts,npft))
+  progs_data%seedNumDensity = 0.0
+  ALLOCATE(progs_data%litC_store(land_pts,npft))
+  progs_data%litC_store = 0.0
   ALLOCATE(progs_data%plantNumDensity(land_pts,nnpft,nmasst))
   progs_data%plantNumDensity(:,:,:) = 0.0
 ELSE
+  ALLOCATE(progs_data%seedNumDensity(1,1))
+  ALLOCATE(progs_data%litC_store(1,1))
   ALLOCATE(progs_data%plantNumDensity(1,1,1))
 END IF
 
@@ -601,6 +614,8 @@ DEALLOCATE(progs_data%snow_grnd_surft)
 DEALLOCATE(progs_data%snow_mass_ij)
 DEALLOCATE(progs_data%snow_mass_sea_sicat)
 DEALLOCATE(progs_data%plantNumDensity)
+DEALLOCATE(progs_data%seedNumDensity)
+DEALLOCATE(progs_data%litC_store)
 
 IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName,zhook_out,zhook_handle)
 RETURN
@@ -686,6 +701,8 @@ progs%snow_grnd_surft => progs_data%snow_grnd_surft
 progs%snow_mass_ij => progs_data%snow_mass_ij
 progs%snow_mass_sea_sicat => progs_data%snow_mass_sea_sicat
 progs%plantNumDensity => progs_data%plantNumDensity
+progs%seedNumDensity => progs_data%seedNumDensity
+progs%litC_store => progs_data%litC_store
 progs%years_since_harvest => progs_data%years_since_harvest
 progs%t_home_gb => progs_data%t_home_gb
 progs%t_growth_gb => progs_data%t_growth_gb
@@ -777,6 +794,8 @@ NULLIFY(progs%snow_mass_ij)
 NULLIFY(progs%snow_mass_sea_sicat)
 NULLIFY(progs%seed_rain)
 NULLIFY(progs%plantNumDensity)
+NULLIFY(progs%seedNumDensity)
+NULLIFY(progs%litC_store)
 NULLIFY(progs%years_since_harvest)
 NULLIFY(progs%t_home_gb)
 NULLIFY(progs%t_growth_gb)

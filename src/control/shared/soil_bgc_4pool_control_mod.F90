@@ -69,6 +69,10 @@ USE conversions_mod, ONLY: rsec_per_day
 
 IMPLICIT NONE
 
+REAL, PARAMETER :: lit_c_min = 1.0e-20
+    ! Litter flux given to the first PFT when a point has no litter, so that
+    ! the DPM:RPM ratio in dpm_rpm is defined (kg C m-2 (360d)-1).
+
 !----------------------------------------------------------------------------
 ! Integers with INTENT IN
 !----------------------------------------------------------------------------
@@ -217,6 +221,9 @@ DO k = 1,veg_index_pts
   DO n = 1,nnpft
     lit_c_pft_gb(l,n) = litCpft(l,n) * frac(l,n)
   END DO
+  IF (SUM(lit_c_pft_gb(l,:)) <= 0.0) THEN
+    lit_c_pft_gb(l,1) = lit_c_pft_gb(l,1) + lit_c_min
+  END IF
 
 END DO
 

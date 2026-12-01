@@ -260,6 +260,8 @@ END IF
 
 IF ( l_red ) THEN
   CALL add_to_list( 'plantNumDensity', nvars, identifiers )
+  CALL add_to_list( 'seedNumDensity', nvars, identifiers )
+  CALL add_to_list( 'litC_store', nvars, identifiers )
 END IF
 
 IF ( l_ch4_microbe ) THEN

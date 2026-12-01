@@ -133,7 +133,7 @@ DO l = 1,land_pts
     frac_vs(l) = frac_vs(l) + veg_state%frac(l,n)
   END DO
   frac_vs(l) = frac_vs(l) + veg_state%frac(l,veg3_ctrl%soil)
-  IF ( frac_vs(l) >= REAL(nnpft) *  veg3_ctrl%frac_min ) THEN
+  IF ( frac_vs(l) > 0.0 ) THEN
     veg_index_pts = veg_index_pts + 1
     veg_index(veg_index_pts) = l
   END IF

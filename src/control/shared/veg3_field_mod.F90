@@ -197,10 +197,32 @@ TYPE :: red_state_type
     P_a(:,:),                                                                  &
               !  Total gridbox carbon assimilate (P_a = P_s + G_struct).
               !  (kgC m-2 s-1)
-    G_struct(:,:)
+    G_struct(:,:),                                                             &
               !  Gridbox carbon assimilate devoted to structural growth
               !  (P_a = P_s + G_struct). (kgC m-2 s-1)
+    mort_seed(:,:),                                                            &
+              !  Total seed mortality rate (mort_seed_base + mort_seed_dstrb),
+              !  precomputed by veg3_mortality_partition_mod. (s-1)
+    mort_seed_dstrb(:,:),                                                      &
+              !  Additional disturbance mortality of the seed pool. (s-1)
+    seedC(:,:),                                                                &
+              !  Seed carbon density per gridbox area. (kg C m-2)
+    seedC_in(:,:),                                                             &
+              !  Reproductive carbon entering the seed pool. (kg C m-2 s-1)
+    seedC_out(:,:),                                                            &
+              !  Seed carbon germinating into recruits. (kg C m-2 s-1)
+    seedC_loss(:,:)
+              !  Seed carbon lost by mortality. (kg C m-2 s-1)
+  REAL, ALLOCATABLE :: seedC_floor(:,:)
+              !  Carbon added to the seed pool by its minimum-density floor.
+              !  (kg C m-2 s-1)
   REAL, POINTER ::                                                             &
+    litC_store(:,:),                                                           &
+              !  PFT litter retained while the PFT has zero cover, released
+              !  once cover becomes positive. Held in the dump.
+              !  (kg C m-2 per gridbox area)
+    seedNumDensity(:,:),                                                       &
+              !  Gridbox seed number density. (/m2)
     plantNumDensity(:,:,:)
               !  PFT number density across plant mass. (/m2)
   INTEGER, ALLOCATABLE ::                                                      &
@@ -339,6 +361,13 @@ ALLOCATE(red_state%g_mass             (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%P_s                (land_pts, nnpft ))
 ALLOCATE(red_state%P_a                 (land_pts, nnpft ))
 ALLOCATE(red_state%G_struct            (land_pts, nnpft ))
+ALLOCATE(red_state%mort_seed          (land_pts, nnpft ))
+ALLOCATE(red_state%mort_seed_dstrb    (land_pts, nnpft ))
+ALLOCATE(red_state%seedC              (land_pts, nnpft ))
+ALLOCATE(red_state%seedC_in           (land_pts, nnpft ))
+ALLOCATE(red_state%seedC_out          (land_pts, nnpft ))
+ALLOCATE(red_state%seedC_loss         (land_pts, nnpft ))
+ALLOCATE(red_state%seedC_floor        (land_pts, nnpft ))
 ALLOCATE(red_state%order_pft_desc     (npft_totmclass))
 ALLOCATE(red_state%order_mclass_desc  (npft_totmclass))
 ALLOCATE(red_state%order_pft_asc      (npft_totmclass))
@@ -368,6 +397,13 @@ red_state%g_mass(:,:,:)           = 0.0
 red_state%P_s(:,:)                = 0.0
 red_state%P_a(:,:)                = 0.0
 red_state%G_struct(:,:)           = 0.0
+red_state%mort_seed(:,:)          = 0.0
+red_state%mort_seed_dstrb(:,:)    = 0.0
+red_state%seedC(:,:)              = 0.0
+red_state%seedC_in(:,:)           = 0.0
+red_state%seedC_out(:,:)          = 0.0
+red_state%seedC_loss(:,:)         = 0.0
+red_state%seedC_floor(:,:)        = 0.0
 red_state%order_pft_desc(:)       = 0
 red_state%order_mclass_desc(:)    = 0
 red_state%order_pft_asc(:)        = 0
@@ -472,6 +508,10 @@ IF (l_red .AND. l_triffid) THEN
   ! lai / lai_bal (see veg3_phenol_couple in next_gen_biogeochem_mod), so it
   ! remains the array allocated locally in veg3_field_allocate.
   red_state%plantNumDensity => progs%plantNumDensity
+  red_state%seedNumDensity =>                                                  &
+    progs%seedNumDensity(:,1:SIZE(red_state%seedC,2))
+  red_state%litC_store =>                                                      &
+    progs%litC_store(:,1:SIZE(red_state%seedC,2))
   veg_state%frac        => ainfo%frac_surft
   veg_state%canht       => progs%canht_pft
   veg_state%lai         => progs%lai_pft
@@ -524,9 +564,10 @@ USE conversions_mod,          ONLY: rsec_per_day
 USE jules_surface_types_mod,  ONLY: soil, urban, urban_canyon, urban_roof,     &
                                     lake, ice
 USE veg3_canopy_mod,          ONLY: veg3_canopy_frac,                          &
-                                    veg3_canopy_maintain_frac_min,             &
                                     veg3_canopy_intra_inter_density
 USE veg3_parm_mod,            ONLY: veg3_ctrl
+USE, INTRINSIC :: ieee_arithmetic, ONLY: IEEE_IS_FINITE
+USE ereport_mod, ONLY: ereport
 
 IMPLICIT NONE
 
@@ -536,13 +577,11 @@ TYPE(ainfo_type), INTENT(IN OUT) :: ainfo
 TYPE(progs_type), INTENT(IN) :: progs
 
 INTEGER :: l,n
+INTEGER :: errorstatus
 
 REAL :: frac_above_mclass1(land_pts,nnpft)
         ! frac_above at the moment each PFT's lowest mass class was
         ! processed (see veg3_canopy_frac).
-REAL :: frac_min_init(nnpft)
-        ! Minimum fraction to apply at initialisation: frac_seed on a
-        ! genuine cold start (no plants), else frac_min on restart.
 
 !End of header
 !-----------------------------------------------------------------------------
@@ -563,35 +602,22 @@ IF (l_red .AND. l_triffid) THEN
   IF (ice           > 0) veg_state%frac_tile_excl(:) =                         &
     veg_state%frac_tile_excl(:) + ainfo%frac_surft(:,ice)
 
-  ! Preliminary overlap-corrected fraction from the dump-read
-  ! plantNumDensity (may still be below frac_min at this point).
-  CALL veg3_canopy_frac(land_pts, nnpft, nmasst, veg3_ctrl%npft_totmclass,     &
-    red_state%order_pft_desc, red_state%order_mclass_desc, red_parms%k_cai,    &
-    red_parms%frac_excl, veg_state%frac_tile_excl, red_state%crwn_area_mass,   &
-    red_state%plantNumDensity, red_state%frac_mass, red_state%CAI_mass,        &
-    veg_state%frac(:,1:nnpft), veg_state%cai, frac_above_mclass1,              &
-    red_state%CAI_intra_mass)
-
-  ! Top up any PFT below its minimum fraction (no litter adjustment at
-  ! initialisation - see item 9). Use frac_seed on a genuine cold start
-  ! (no plants present); otherwise maintain the restarted frac_min.
-  IF (SUM(progs%plantNumDensity) <= 0.0) THEN
-    frac_min_init(:) = red_parms%frac_seed(:)
-  ELSE
-    frac_min_init(:) = red_parms%frac_min(:)
+  IF (.NOT. ALL(IEEE_IS_FINITE(red_state%seedNumDensity)) .OR.                 &
+      ANY(red_state%seedNumDensity < 0.0)) THEN
+    errorstatus = 1
+    CALL ereport('VEG3_SET_FIELDS', errorstatus,                               &
+      'seedNumDensity must be finite and non-negative in initial conditions')
   END IF
 
-  CALL veg3_canopy_maintain_frac_min(land_pts, nnpft, nmasst,                  &
-    veg3_ctrl%npft_totmclass, red_state%order_pft_desc,                        &
-    red_state%order_mclass_desc, frac_min_init, red_parms%k_cai,               &
-    red_parms%frac_excl, veg_state%frac_tile_excl, red_state%crwn_area_mass,   &
-    red_state%mass_cohort(:,1), red_state%plantNumDensity,                     &
-    veg_state%frac(:,1:nnpft))
+  IF (.NOT. ALL(IEEE_IS_FINITE(red_state%litC_store))) THEN
+    errorstatus = 1
+    CALL ereport('VEG3_SET_FIELDS', errorstatus,                               &
+      'litC_store must be finite in initial conditions')
+  END IF
 
-  ! Recruitment changes the population and its intra-PFT fractions.
   CALL veg3_canopy_frac(land_pts, nnpft, nmasst, veg3_ctrl%npft_totmclass,     &
     red_state%order_pft_desc, red_state%order_mclass_desc, red_parms%k_cai,    &
-    red_parms%frac_excl, veg_state%frac_tile_excl, red_state%crwn_area_mass,   &
+    veg_state%frac_tile_excl, red_state%crwn_area_mass,                        &
     red_state%plantNumDensity, red_state%frac_mass, red_state%CAI_mass,        &
     veg_state%frac(:,1:nnpft), veg_state%cai, frac_above_mclass1,              &
     red_state%CAI_intra_mass)
@@ -770,7 +796,6 @@ USE jules_surface_types_mod,      ONLY: nnpft, soil
 USE conversions_mod, ONLY: rsec_per_day
 USE veg3_parm_mod, ONLY: veg3_ctrl
 USE veg3_canopy_mod, ONLY: veg3_canopy_frac, veg3_canopy_intra_inter_density
-USE ereport_mod, ONLY: ereport
 
 IMPLICIT NONE
 
@@ -783,25 +808,35 @@ REAL, INTENT(IN), OPTIONAL :: frac_before(land_pts,nnpft)
 
 !Local
 INTEGER :: l,n  ! Index variables.
-INTEGER :: errorstatus
 
 REAL :: frac_old(land_pts,nnpft)
         ! PFT fraction before this call updates veg_state%frac.
-REAL :: vegCpft_old(land_pts,nnpft)
-        ! PFT carbon density before this call updates veg_state%vegCpft.
-        ! Used to derive the implicit litter flux below.
+REAL :: vegC_pft_old(land_pts,nnpft)
+        ! Whole-PFT carbon, including seeds, per gridbox area before this
+        ! call. Used to derive the implicit litter flux below. (kg C m-2)
+REAL :: vegC_pft_new
+        ! Whole-PFT carbon, including seeds, per gridbox area. (kg C m-2)
 REAL :: frac_above_mclass1(land_pts,nnpft)
         ! frac_above at the moment each PFT's lowest mass class was
         ! processed (see veg3_canopy_frac). Unused here.
 REAL :: area_scale
         ! Old/new top-down fraction ratio for conserving gridbox fluxes.
+REAL :: npp_pft_gb
+        ! Whole-PFT NPP per gridbox area. (kg C m-2 (360d)-1)
 
 !-----------------------------------------------------------------------------
 !end of header
 
 frac_old(:,:) = veg_state%frac(:,1:nnpft)
 IF (PRESENT(frac_before)) frac_old(:,:) = frac_before(:,:)
-vegCpft_old(:,:) = veg_state%vegCpft(:,:)
+DO n = 1,nnpft
+  DO l = 1,land_pts
+    vegC_pft_old(l,n) = SUM(                                                &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+      + red_state%seedNumDensity(l,n) * red_parms%mass0(n)
+  END DO
+END DO
 
 veg_state%vegCpft(:,:)  = 0.0
 veg_state%lai_bal(:,:)  = 0.0
@@ -814,7 +849,7 @@ veg_state%npp_gb(:) = 0.0
 ! Estimate the vegetation fraction and CAI.
 CALL veg3_canopy_frac(land_pts, nnpft, nmasst, veg3_ctrl%npft_totmclass,       &
   red_state%order_pft_desc, red_state%order_mclass_desc, red_parms%k_cai,      &
-  red_parms%frac_excl, veg_state%frac_tile_excl, red_state%crwn_area_mass,     &
+  veg_state%frac_tile_excl, red_state%crwn_area_mass,                          &
   red_state%plantNumDensity, red_state%frac_mass, red_state%CAI_mass,          &
   veg_state%frac(:,1:nnpft), veg_state%cai, frac_above_mclass1,                &
   red_state%CAI_intra_mass)
@@ -854,19 +889,27 @@ DO n = 1,nnpft
       veg_state%canht(l,n),veg_state%lai_bal(l,n)                              &
       )
 
+    ! Seeds are held as woody carbon of the PFT tile.
+    red_state%seedC(l,n) = red_state%seedNumDensity(l,n) * red_parms%mass0(n)
+    vegC_pft_new = SUM(                                                      &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+      + red_state%seedC(l,n)
+    IF (veg_state%frac(l,n) > 0.0) THEN
+      veg_state%vegCpft(l,n) = veg_state%vegCpft(l,n)                          &
+                               + red_state%seedC(l,n) / veg_state%frac(l,n)
+      veg_state%woodC(l,n) = veg_state%woodC(l,n)                              &
+                             + red_state%seedC(l,n) / veg_state%frac(l,n)
+    END IF
     veg_state%lai(l,n)   = veg_state%phen(l,n) * veg_state%lai_bal(l,n)
 
     IF (PRESENT(frac_before)) THEN
+      npp_pft_gb = veg_state%npp_dr_out(l,n) * frac_old(l,n)
       ! NPP and turnover were evaluated on the old top-down tile area.
       ! Output and soil coupling use the new top-down area, not CAI.
       area_scale = 0.0
       IF (veg_state%frac(l,n) > 0.0) THEN
         area_scale = frac_old(l,n) / veg_state%frac(l,n)
-      ELSE IF (frac_old(l,n) > 0.0) THEN
-        errorstatus = 102
-        CALL ereport('RED_VEG3_COUPLE', errorstatus,                           &
-          'Zero top-down PFT fraction after dynamics; cannot normalise ' //    &
-          'carbon fluxes. Check RED minimum fractions.')
       END IF
       veg_state%npp_dr_out(l,n) = veg_state%npp_dr_out(l,n) * area_scale
       veg_state%npp_dr_inter(l,n) = veg_state%npp_dr_inter(l,n) * area_scale
@@ -874,11 +917,11 @@ DO n = 1,nnpft
       veg_state%root_litC(l,n) = veg_state%root_litC(l,n) * area_scale
       veg_state%wood_litC(l,n) = veg_state%wood_litC(l,n) * area_scale
 
-      ! Include all demographic losses and recruitment corrections through
-      ! the actual whole-population carbon change.
-      CALL litCpft_implicit(veg_state%npp_dr_out(l,n), frac_old(l,n),          &
-        veg_state%frac(l,n), veg_state%frac(l,n), vegCpft_old(l,n),            &
-        veg_state%vegCpft(l,n), veg3_ctrl%dt_red, veg_state%litCpft(l,n))
+      ! Include all demographic and seed losses through the actual
+      ! whole-population carbon change.
+      CALL litCpft_implicit(npp_pft_gb, veg_state%frac(l,n),                   &
+        vegC_pft_old(l,n), vegC_pft_new, veg3_ctrl%dt_red,                     &
+        red_state%litC_store(l,n), veg_state%litCpft(l,n))
     END IF
 
     ! Update bare soil, also subtracts from urban, lake and snow fractions
@@ -886,8 +929,7 @@ DO n = 1,nnpft
                              veg_state%frac_tile_excl(l))
 
     ! Aggregate the per-PFT contributions to update the gridbox-level fields
-    veg_state%vegC(l) = veg_state%vegC(l) + veg_state%vegCpft(l,n) *           &
-                        veg_state%frac(l,n)
+    veg_state%vegC(l) = veg_state%vegC(l) + vegC_pft_new
     veg_state%npp_n_gb(l) = veg_state%npp_n_gb(l) + veg_state%npp_dr_out(l,n) *&
                             veg_state%frac(l,n)
     veg_state%npp_gb(l) = veg_state%npp_gb(l) + veg_state%npp_dr_out(l,n) *    &
@@ -897,16 +939,6 @@ DO n = 1,nnpft
 
   END DO
 
-END DO
-
-! Litter must be positive for the 4-pool soil carbon model (soilcarb_layers
-! calculates the DPM:RPM ratio as a fraction of the total litter, which
-! would otherwise divide by zero when a point has no litter). If there is
-! no litter, make it a very small positive value.
-DO l = 1,land_pts
-  IF (SUM(veg_state%litCpft(l,:)) == 0.0) THEN
-    veg_state%litCpft(l,1) = TINY(0.0)
-  END IF
 END DO
 
 
@@ -1087,43 +1119,53 @@ END IF
 END SUBROUTINE pft_mean_from_mass_class
 !-----------------------------------------------------------------------------
 
-SUBROUTINE litCpft_implicit(npp_dr, frac_old, frac_new, frac_flux,             &
-                             vegCpft_old, vegCpft_new, dt, litCpft)
+SUBROUTINE litCpft_implicit(npp_pft_gb, frac_flux, vegC_pft_old,               &
+                             vegC_pft_new, dt, litC_store, litCpft)
 !-----------------------------------------------------------------------------
 ! Derives the PFT litter flux implicitly from carbon conservation (NPP minus
-! the change in standing PFT carbon), rather than summing the explicit
-! leaf/root/wood/mortality litter fluxes:
-!   litCpft = npp_dr - d(vegCpft*frac) / (frac_flux*dt) * rsec_per_day*360
+! the change in standing PFT carbon, including seeds), rather than summing
+! the explicit leaf/root/wood/mortality/seed litter fluxes:
+!   litCpft = (npp_pft_gb - d(vegC_pft)/dt * rsec_per_day*360) / frac_flux
 ! frac_flux is the area used for flux output and soil coupling (frac_new).
+! While frac_flux is zero the litter cannot reach the soil, so it is
+! retained in litC_store and released once the PFT cover becomes positive.
 !-----------------------------------------------------------------------------
 USE conversions_mod, ONLY: rsec_per_day
 
 IMPLICIT NONE
 
-REAL, INTENT(IN)  :: npp_dr
-              !  PFT NPP driving RED, normalised per unit PFT area.
-              !  (kg C m-2 (360d)-1)
-REAL, INTENT(IN)  :: frac_old, frac_new
-              !  PFT fraction before/after this call. (-)
+REAL, INTENT(IN)  :: npp_pft_gb
+              !  PFT NPP per gridbox area. (kg C m-2 (360d)-1)
 REAL, INTENT(IN)  :: frac_flux
               !  PFT fraction used to normalise the litter flux. (-)
-REAL, INTENT(IN)  :: vegCpft_old, vegCpft_new
-              !  PFT carbon density per PFT area before/after this call.
-              !  (kg C m-2)
+REAL, INTENT(IN)  :: vegC_pft_old, vegC_pft_new
+              !  PFT carbon, including seeds, per gridbox area before/after
+              !  this call. (kg C m-2)
 REAL, INTENT(IN)  :: dt
               !  Vegetation dynamics timestep over which growth was applied
-              !  and vegCpft changed. (s)
+              !  and the PFT carbon changed. (s)
+REAL, INTENT(IN OUT) :: litC_store
+              !  Litter retained while the PFT has zero cover.
+              !  (kg C m-2 per gridbox area)
 REAL, INTENT(OUT) :: litCpft
               !  Implicit litter flux consistent with carbon conservation.
               !  (kg C m-2 (360d)-1)
 
+REAL :: litC_gb
+              !  Litter carbon released over the timestep per gridbox area.
+              !  (kg C m-2)
+
 !End of header
 
+litC_gb = npp_pft_gb * dt / (rsec_per_day * 360.0)                             &
+          - (vegC_pft_new - vegC_pft_old) + litC_store
+
 IF (frac_flux > 0.0) THEN
-  litCpft = npp_dr - (vegCpft_new * frac_new - vegCpft_old * frac_old)         &
-            / (frac_flux * dt) * rsec_per_day * 360.0
+  litCpft    = litC_gb / (frac_flux * dt) * rsec_per_day * 360.0
+  litC_store = 0.0
 ELSE
-  litCpft = 0.0
+  litCpft    = 0.0
+  litC_store = litC_gb
 END IF
 
 END SUBROUTINE litCpft_implicit

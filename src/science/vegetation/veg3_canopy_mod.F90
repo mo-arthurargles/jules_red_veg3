@@ -25,7 +25,7 @@ IMPLICIT NONE
 
 PRIVATE
 PUBLIC :: veg3_canopy_height_order, veg3_canopy_frac,                          &
-          veg3_canopy_maintain_frac_min, veg3_canopy_intra_inter_density
+          veg3_canopy_intra_inter_density
 
 CHARACTER(LEN=*), PARAMETER, PRIVATE :: ModuleName='VEG3_CANOPY_MOD'
 
@@ -102,14 +102,14 @@ END SUBROUTINE veg3_canopy_height_order
 !-------------------------------------------------------------------------------
 SUBROUTINE veg3_canopy_frac(land_pts, nnpft, nmasst, npft_totmclass,           &
                              order_pft_desc, order_mclass_desc, k_cai,         &
-                             frac_excl, frac_tile_excl, crwn_area_mass,        &
+                             frac_tile_excl, crwn_area_mass,                   &
                              plantNumDensity, frac_mass, CAI_mass,             &
                              frac, cai, frac_above_mclass1, CAI_intra_mass)
 ! Height-ordered gap-fraction overlap calculation.
 ! Processes all (PFT, mass-class) cohorts tallest-to-shortest at each land
 ! point, so each cohort's fraction is only allowed to claim ground not
 ! already claimed by taller cohorts (frac_above) or reserved for other
-! land cover/competing PFTs (frac_tile_excl/frac_excl).
+! land cover (frac_tile_excl).
 
 IMPLICIT NONE
 
@@ -118,8 +118,6 @@ INTEGER, INTENT(IN) :: order_pft_desc(npft_totmclass)
 INTEGER, INTENT(IN) :: order_mclass_desc(npft_totmclass)
 REAL, INTENT(IN)    :: k_cai(nnpft)
               ! PFT crown overlap coefficient. (-)
-REAL, INTENT(IN)    :: frac_excl(nnpft)
-              ! Fraction reserved for other PFTs' own frac_min. (-)
 REAL, INTENT(IN)    :: frac_tile_excl(land_pts)
               ! Fraction reserved for non-vegetated tiles (urban/lake/ice). (-)
 REAL, INTENT(IN)    :: crwn_area_mass(nnpft,nmasst)
@@ -131,13 +129,14 @@ REAL, INTENT(OUT) :: frac(land_pts,nnpft)
 REAL, INTENT(OUT) :: cai(land_pts,nnpft)
 REAL, INTENT(OUT) :: frac_above_mclass1(land_pts,nnpft)
               ! frac_above at the moment the PFT's lowest mass class (k=1)
-              ! was processed. Used by veg3_canopy_maintain_frac_min.
+              ! was processed.
 REAL, INTENT(OUT) :: CAI_intra_mass(land_pts,nnpft,nmasst)
               ! CAI_mass for crowns not overlapped by taller other-PFT cover;
               ! retains stacking within the same PFT.
 
 INTEGER :: l, i, n, k
-REAL    :: frac_above, frac_open, own_cover, frac_avail
+REAL, PARAMETER :: small_cover_limit = SQRT(EPSILON(1.0))
+REAL    :: frac_above, frac_open, own_cover, frac_avail, scaled_cai
 
 !End of header
 
@@ -162,14 +161,22 @@ DO l = 1, land_pts
 
     ! Gap-fraction overlap, restricted to ground not already claimed by
     ! taller cohorts or excluded tiles/competitor PFTs.
-    frac_open = MAX(0.0, 1.0 - frac_above - frac_tile_excl(l) - frac_excl(n))
-    own_cover = 1.0 - EXP(-k_cai(n) * CAI_mass(l,n,k))
+    frac_open = MAX(0.0, 1.0 - frac_above - frac_tile_excl(l))
+    scaled_cai = k_cai(n) * CAI_mass(l,n,k)
+    IF (scaled_cai < small_cover_limit) THEN
+      ! Use taylor expansion for small cover fractions, this avoids potenial
+      ! numerical issues with very small values of scaled_cai.
+      own_cover = scaled_cai * (1.0 - scaled_cai * (0.5 - scaled_cai *       &
+        (1.0 / 6.0 - scaled_cai / 24.0)))
+    ELSE
+      own_cover = 1.0 - EXP(-scaled_cai)
+    END IF
     frac_mass(l,n,k) = frac_open * own_cover
 
     ! Crowns are assumed spread over all ground not reserved for other
     ! tiles/PFTs; only those over ground not covered by taller other-PFT
     ! cover (frac_open plus same-PFT taller cover) are retained.
-    frac_avail = 1.0 - frac_tile_excl(l) - frac_excl(n)
+    frac_avail = 1.0 - frac_tile_excl(l)
     IF (frac_avail > 0.0) THEN
       CAI_intra_mass(l,n,k) = CAI_mass(l,n,k) *                                &
                               MIN(1.0, (frac_open + frac(l,n)) / frac_avail)
@@ -234,90 +241,5 @@ END DO
 
 RETURN
 END SUBROUTINE veg3_canopy_intra_inter_density
-
-!-------------------------------------------------------------------------------
-SUBROUTINE veg3_canopy_maintain_frac_min(land_pts, nnpft, nmasst,              &
-                                          npft_totmclass, order_pft_desc,      &
-                                          order_mclass_desc, frac_min, k_cai,  &
-                                          frac_excl, frac_tile_excl,           &
-                                          crwn_area_mass, mass_mass_1,         &
-                                          plantNumDensity, frac, dt, mort_litC)
-! Maintains each PFT's minimum vegetation fraction by adding recruits to its
-! lowest mass class as cohorts are traversed in canopy-height order. Cover is
-! updated immediately, so recruits of taller PFTs shade subsequent recruits.
-! When dt/mort_litC are supplied (runtime use), the implied recruitment is
-! debited from mort_litC to conserve carbon; omitted at initialisation.
-USE ereport_mod, ONLY: ereport
-
-IMPLICIT NONE
-
-INTEGER, INTENT(IN) :: land_pts, nnpft, nmasst, npft_totmclass
-INTEGER, INTENT(IN) :: order_pft_desc(npft_totmclass)
-INTEGER, INTENT(IN) :: order_mclass_desc(npft_totmclass)
-REAL, INTENT(IN) :: frac_min(nnpft), k_cai(nnpft), frac_excl(nnpft)
-REAL, INTENT(IN) :: frac_tile_excl(land_pts)
-REAL, INTENT(IN) :: crwn_area_mass(nnpft,nmasst), mass_mass_1(nnpft)
-
-REAL, INTENT(IN OUT) :: frac(land_pts,nnpft)
-REAL, INTENT(IN OUT) :: plantNumDensity(land_pts,nnpft,nmasst)
-
-REAL, INTENT(IN), OPTIONAL :: dt
-REAL, INTENT(IN OUT), OPTIONAL :: mort_litC(land_pts,nnpft)
-
-INTEGER :: l, i, n, k
-INTEGER :: errorstatus
-REAL    :: frac_above, frac_open, own_cover, frac_target, cai_new, cai_mass
-REAL    :: plantnumdensity_new, delta_pnd
-CHARACTER(LEN=100) :: message_text
-
-!End of header
-
-frac(:,:) = 0.0
-
-DO l = 1, land_pts
-  frac_above = 0.0
-
-  DO i = 1, npft_totmclass
-    n = order_pft_desc(i)
-    k = order_mclass_desc(i)
-    IF (n == 0) EXIT
-
-    frac_open = MAX(0.0, 1.0 - frac_above - frac_tile_excl(l) - frac_excl(n))
-    cai_mass = plantNumDensity(l,n,k) * crwn_area_mass(n,k)
-    own_cover = 1.0 - EXP(-k_cai(n) * cai_mass)
-
-    IF (k == 1 .AND. frac(l,n) + frac_open * own_cover < frac_min(n)) THEN
-      frac_target = frac_min(n) - frac(l,n)
-      IF (k_cai(n) == 0.0) THEN
-        errorstatus = 104
-        WRITE(message_text, '(A,I0,A,I0)')                                     &
-          'Cannot maintain positive frac_min for k_cai=0, pft=', n,            &
-          ', land point=', l
-        CALL ereport(ModuleName, errorstatus, message_text)
-      END IF
-
-      IF (frac_open > frac_target) THEN
-        cai_new = -LOG(1.0 - frac_target / frac_open) / k_cai(n)
-        plantnumdensity_new = cai_new / crwn_area_mass(n,k)
-
-        IF (PRESENT(mort_litC) .AND. PRESENT(dt)) THEN
-          delta_pnd = MAX(0.0, plantnumdensity_new - plantNumDensity(l,n,k))
-          mort_litC(l,n) = mort_litC(l,n) - delta_pnd * mass_mass_1(n) / dt
-        END IF
-
-        plantNumDensity(l,n,k) = MAX(plantNumDensity(l,n,k),                   &
-                                     plantnumdensity_new)
-        cai_mass = plantNumDensity(l,n,k) * crwn_area_mass(n,k)
-        own_cover = 1.0 - EXP(-k_cai(n) * cai_mass)
-      END IF
-    END IF
-
-    frac(l,n) = frac(l,n) + frac_open * own_cover
-    frac_above = frac_above + frac_open * own_cover
-  END DO
-END DO
-
-RETURN
-END SUBROUTINE veg3_canopy_maintain_frac_min
 
 END MODULE veg3_canopy_mod
