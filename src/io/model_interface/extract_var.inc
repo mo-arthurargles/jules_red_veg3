@@ -4,6 +4,9 @@
 ! For further details please refer to the file COPYRIGHT.txt
 ! which you should have received as part of this distribution.
 ! *****************************COPYRIGHT**************************************
+!
+! Some of the content of this file has been produced with the assistance of
+! Met Office Github Copilot Enterprise.
 
 FUNCTION extract_var(var_id) RESULT(cube)
 
@@ -11,6 +14,8 @@ USE jules_fields_mod, ONLY: crop_vars, psparms, toppdm, fire_vars, ainfo,      &
                             trif_vars, soilecosse, urban_param, progs,         &
                             trifctltype, jules_vars, fluxes, forcing,          &
                             lake_vars, chemvars, rivers, water_resources
+
+USE veg3_field_mod, ONLY: veg_state, red_state
 
   !Use subroutines
 ! TYPE Definitions
@@ -718,6 +723,34 @@ CASE ( 'et_stom' )
 
 CASE ( 'plantNumDensity' )
   cube_land = cube_from_array(progs%plantNumDensity)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedNumDensity' )
+  cube_land = cube_from_array(progs%seedNumDensity)
+  cube = map_from_land(cube_land)
+
+CASE ( 'litC_store' )
+  cube_land = cube_from_array(progs%litC_store)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC' )
+  cube_land = cube_from_array(red_state%seedC)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_in' )
+  cube_land = cube_from_array(red_state%seedC_in * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_out' )
+  cube_land = cube_from_array(red_state%seedC_out * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_loss' )
+  cube_land = cube_from_array(red_state%seedC_loss * secs_per_360days)
+  cube = map_from_land(cube_land)
+
+CASE ( 'seedC_floor' )
+  cube_land = cube_from_array(red_state%seedC_floor * secs_per_360days)
   cube = map_from_land(cube_land)
 
 CASE ( 'fprf' )
@@ -1430,6 +1463,54 @@ CASE ( 'lit_n_orig' )
 
 CASE ( 'npp_dr_out' )
   cube_land = cube_from_array(trifctltype%npp_dr_out_pft)
+  cube = map_from_land(cube_land)
+
+CASE ( 'cai' )
+  cube_land = cube_from_array(veg_state%cai)
+  cube = map_from_land(cube_land)
+
+CASE ( 'plantNumDensity_intra' )
+  cube_land = cube_from_array(red_state%plantNumDensity_intra)
+  cube = map_from_land(cube_land)
+
+CASE ( 'plantNumDensity_inter' )
+  cube_land = cube_from_array(red_state%plantNumDensity_inter)
+  cube = map_from_land(cube_land)
+
+CASE ( 'npp_mass' )
+  cube_land = cube_from_array(red_state%npp_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'litter_mass' )
+  cube_land = cube_from_array(red_state%litter_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'g_mass' )
+  cube_land = cube_from_array(red_state%g_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'mort_starv' )
+  cube_land = cube_from_array(red_state%mort_starv)
+  cube = map_from_land(cube_land)
+
+CASE ( 'npp_dr_inter' )
+  cube_land = cube_from_array(veg_state%npp_dr_inter)
+  cube = map_from_land(cube_land)
+
+CASE ( 'frac_mass' )
+  cube_land = cube_from_array(red_state%frac_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'cai_mass' )
+  cube_land = cube_from_array(red_state%CAI_mass)
+  cube = map_from_land(cube_land)
+
+CASE ( 'mort' )
+  cube_land = cube_from_array(red_state%mort)
+  cube = map_from_land(cube_land)
+
+CASE ( 'mort_dstrb' )
+  cube_land = cube_from_array(red_state%mort_dstrb)
   cube = map_from_land(cube_land)
 
 CASE ( 'npp' )

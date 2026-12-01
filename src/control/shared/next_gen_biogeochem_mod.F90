@@ -8,8 +8,19 @@
 ! Code Owner: Please refer to ModuleLeaders.txt
 ! This file belongs in Veg3 Ecosystem Demography
 ! *****************************COPYRIGHT****************************************
+!
+! Some of the content of this file has been produced with the assistance of
+! Met Office Github Copilot Enterprise.
 
 MODULE next_gen_biogeochem_mod
+
+! Description:
+!   Control routine for the veg3/RED vegetation dynamics (phenology, growth,
+!   mortality/demography). Soil biogeochemistry is deliberately NOT called
+!   from here - it is called directly from surf_couple_extra_mod.F90 via
+!   soil_bgc_4pool_control_mod.F90, using the veg_index_pts/veg_index/
+!   l_veg_step diagnosed below, so that soil biogeochemistry remains modular
+!   and independent of the choice of vegetation dynamics model.
 
 IMPLICIT NONE
 
@@ -28,8 +39,9 @@ SUBROUTINE next_gen_biogeochem(                                                &
         !IN parms
           litter_parms,red_parms,                                              &
         !INOUT data structures
-          veg_state,red_state                                                  &
+          veg_state,red_state,                                                 &
         !OUT diagnostics
+          veg_index_pts,veg_index,l_veg_step                                   &
         )
 
 !Only get the data structures - the data comes through the calling tree
@@ -75,6 +87,23 @@ asteps_since_triffid
                       ! IN Number of atmospheric timesteps since last call
                       !    to TRIFFID.
 
+!----------------------------------------------------------------------------
+! Variables with INTENT out
+!----------------------------------------------------------------------------
+
+INTEGER, INTENT(OUT) ::                                                        &
+  veg_index(land_pts),                                                         &
+  veg_index_pts
+        ! Indices (and count) of land points on which veg3 operates this
+        ! timestep. Also used by soil_bgc_4pool_control (called
+        ! separately from surf_couple_extra_mod.F90) to identify which
+        ! points require the soil carbon update below.
+
+LOGICAL, INTENT(OUT) ::                                                        &
+  l_veg_step
+  ! Flag to indicate whether this is a vegetation dynamics timestep. Also
+  ! used by the caller to gate the call to soil_bgc_4pool_control.
+
 !-----------------------------------------------------------------------------
 ! Local Objects
 !-----------------------------------------------------------------------------
@@ -84,10 +113,7 @@ asteps_since_triffid
 ! Local Variables
 !-----------------------------------------------------------------------------
 
-INTEGER ::                                                                     &
-  veg_index(land_pts),                                                         &
-  veg_index_pts,                                                               &
-  l,n
+INTEGER :: l,n
         ! Counters
 
 REAL ::                                                                        &
@@ -107,11 +133,14 @@ DO l = 1,land_pts
     frac_vs(l) = frac_vs(l) + veg_state%frac(l,n)
   END DO
   frac_vs(l) = frac_vs(l) + veg_state%frac(l,veg3_ctrl%soil)
-  IF ( frac_vs(l) >= REAL(nnpft) *  veg3_ctrl%frac_min ) THEN
+  IF ( frac_vs(l) > 0.0 ) THEN
     veg_index_pts = veg_index_pts + 1
     veg_index(veg_index_pts) = l
   END IF
 END DO
+
+
+l_veg_step = (asteps_since_triffid == veg3_ctrl%nstep_trif)
 
 ! Call the Vegetation Biogeochemistry model
 IF (veg_index_pts > 0) CALL veg3_run_ctrl(                                     &
@@ -125,8 +154,9 @@ IF (veg_index_pts > 0) CALL veg3_run_ctrl(                                     &
               !OUT Diagnostics
               )
 
-! Call the soil Biogeochemistry model
-! This is where the soil biogechemistry ctrl call will be made
+! Soil biogeochemistry is called by the caller (surf_couple_extra_mod.F90)
+! using veg_index_pts, veg_index and l_veg_step diagnosed above, keeping it
+! independent of veg3/RED (see soil_bgc_4pool_control_mod.F90).
 
 END SUBROUTINE next_gen_biogeochem
 
@@ -149,7 +179,9 @@ USE veg3_litter_mod, ONLY:  veg3_litter
 USE ancil_info,      ONLY: ainfo_type
 
 !Access subroutines
-USE veg3_red_dynamic_mod, ONLY:  veg3_red_dynamic
+USE veg3_red_dynamic_mod,              ONLY: veg3_red_dynamic
+USE veg3_red_assimilate_parition_mod,  ONLY: veg3_red_assimilate_partition
+USE veg3_mortality_partition_mod,      ONLY: veg3_mortality_partition
 
 !Access some parameters direct from module
 USE conversions_mod, ONLY: rsec_per_day
@@ -197,12 +229,12 @@ npp_dr(land_pts,nnpft),                                                        &
 g_leaf_dr(land_pts,nnpft),                                                     &
     ! Mean phenology-driven leaf turnover rate for driving litterfall and
     ! vegetation dynamics (s-1).
-local_litter(land_pts,nnpft),                                                  &
-    ! Litter production (kg C/m2/s).
-growth(land_pts,nnpft),                                                        &
-    ! growth (kg C/m2/s).
+frac_before(land_pts,nnpft),                                                   &
+    ! Top-down fractions before dynamics changes the canopy.
 mort_add(land_pts,nnpft,nmasst)
     ! mortality above baseline (/m2)
+
+INTEGER :: l,n
 
 !End of headers
 
@@ -224,19 +256,18 @@ CALL veg3_phenol_couple(veg_index_pts,veg_index,veg3_ctrl,land_pts,nnpft,      &
 ! Now call vegetation model
 IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
-  !Call Litter
+  frac_before(:,:) = veg_state%frac(:,1:nnpft)
+
+  ! Local litterfall on mass classes, aggregated to the PFT litter pools.
   CALL veg3_Litter(                                                            &
                 !IN Control vars
-                veg_index_pts,veg_index,veg3_ctrl,land_pts,nnpft,              &
+                veg_index_pts,veg_index,land_pts,nnpft,                        &
                 !IN parms
                 litter_parms,                                                  &
                 !IN fields
                 g_leaf_dr,                                                     &
-                !IN state
-                veg_state,                                                     &
-                ! OUT Fields
-                local_litter                                                   &
-                !OUT Diagnostics
+                !INOUT state
+                veg_state,red_state                                            &
                 )
 
   ! Record driving g_leaf_dr and convert to s-1 -> (360 days)-1
@@ -252,13 +283,9 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   npp_dr = veg_state%npp_acc / veg3_ctrl%dt_red
 
-  ! Record driving npp_dr and convert to s-1 -> (360 days)-1
-  veg_state%npp_dr_out(:,:) = npp_dr * rsec_per_day * 360
-
   ! Reset accumulation to zero - note this can be used to pass a negative flux
   ! back to JULES.
   veg_state%npp_acc(:,:)=0.0
-  growth = npp_dr - local_litter
 
   !Call Allocation/Nitrogen/NSC
 
@@ -273,21 +300,47 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   !Call Veg Dynamics
   !Call Veg Dynamics - in this case RED
+
+  ! Partition NPP, local litterfall and recruitment across the mass classes
+  ! and overlap groups, diagnosing carbon-starvation mortality.
+  CALL veg3_red_assimilate_partition(land_pts,nnpft,red_parms,npp_dr,          &
+    frac_before,red_state)
+
+  ! The intra-PFT per-plant NPP is also applied to the inter-PFT group, so
+  ! the NPP driving RED is reaggregated over the whole population, per top-
+  ! down tile area, and converted from s-1 to (360 days)-1.
+  veg_state%npp_dr_inter(:,:) = 0.0
+  DO n = 1,nnpft
+    DO l = 1,land_pts
+      IF (frac_before(l,n) > 0.0) THEN
+        veg_state%npp_dr_inter(l,n) = SUM(                                     &
+          red_state%plantNumDensity_inter(l,n,1:red_parms%mclass(n))           &
+          * red_state%npp_mass(l,n,1:red_parms%mclass(n)))                     &
+          / frac_before(l,n) * rsec_per_day * 360.0
+      END IF
+    END DO
+  END DO
+  veg_state%npp_dr_out(:,:) = npp_dr * rsec_per_day * 360.0                    &
+                              + veg_state%npp_dr_inter(:,:)
+
+  ! Estimate total mortality (baseline + disturbance + starvation) ahead of
+  ! dynamics
+  CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
+    red_state)
+
   CALL veg3_red_dynamic(                                                       &
                   !IN control vars
                   veg3_ctrl%dt_red,veg_index_pts,veg_index,veg3_ctrl,land_pts, &
                   nnpft,nmasst,                                                &
                   !IN RED_parms
                   red_parms,                                                   &
-                  !IN fields
-                  growth,mort_add,                                             &
                   !IN state
                   veg_state,red_state                                          &
                   !OUT Diagnostics
                   )
 
   !Update Vegetation State
-  CALL red_veg3_couple(ainfo)
+  CALL red_veg3_couple(ainfo,frac_before)
 
   !Partition Density Dependent Litter
 

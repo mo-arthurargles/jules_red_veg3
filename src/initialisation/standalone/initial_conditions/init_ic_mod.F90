@@ -64,7 +64,7 @@ USE jules_rivers_mod, ONLY: np_rivers
 
 USE jules_hydrology_mod, ONLY: l_top
 
-USE jules_vegetation_mod, ONLY: l_phenol, l_triffid, frac_min, l_crop,         &
+USE jules_vegetation_mod, ONLY: l_phenol, l_triffid, frac_min, l_crop, l_red,  &
                                 l_recon, l_nitrogen, l_croprotate
 
 USE jules_irrig_mod, ONLY: l_irrig_dmd, l_irrig_limit
@@ -425,7 +425,7 @@ END IF
 ! Set up a flag to see if any points were reset to frac_min
 reset_done = .FALSE.
 
-IF ( l_triffid .AND. l_recon ) THEN
+IF ( l_triffid .AND. l_recon .AND. .NOT. l_red ) THEN
   DO j = 1,soil_pts
     i = ainfo%soil_index(j)
     IF ( ANY( ainfo%frac_surft(i,:) < frac_min ) ) THEN
@@ -907,6 +907,10 @@ defaults_dict = dict_create(nvars_required, 1.0)
 !Set the default values one by one
 DO i = 1, nvars_required
   SELECT CASE ( identifiers(i) )
+  CASE ('seedNumDensity')
+    CALL dict_set(defaults_dict, 'seedNumDensity', -1.0)
+  CASE ('litC_store')
+    CALL dict_set(defaults_dict, 'litC_store', 0.0)
 
     !      CASE ( 'canopy' )
     !      CASE ( 'cs' )

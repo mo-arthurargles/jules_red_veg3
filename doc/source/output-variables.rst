@@ -659,6 +659,46 @@ Vegetation carbon and related fluxes
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``plantNumDensity``      | Number density of plants  ( m\ :sup:`-2` ).                                                       | npft,nmasst|
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``plantNumDensity_intra``| Number density of plants not overlapped by other PFTs, intra-PFT group ( m\ :sup:`-2` ).          | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``plantNumDensity_inter``| Number density of plants overlapped by other PFTs, inter-PFT group ( m\ :sup:`-2` ).              | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedNumDensity``       | Number density of seeds in the RED seed pool, per gridbox area ( m\ :sup:`-2` ).                  | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``litC_store``           | RED PFT litter retained while the PFT cover is zero, per gridbox area (kg m\ :sup:`-2` ).         | npft       |
+|                          | Released to ``litCpft`` once the PFT cover becomes positive. Held in the dump.                    |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC``                | Carbon in the RED seed pool, per gridbox area (kg m\ :sup:`-2` ). Included in ``cv`` and, divided | npft       |
+|                          | by the PFT fraction, in ``c_veg`` and ``woodC``.                                                  |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_in``             | Reproductive carbon entering the RED seed pool, per gridbox area                                  | npft       |
+|                          | (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).                                                         |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_out``            | Seed carbon germinating into recruits, per gridbox area (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ). | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_loss``           | Seed carbon lost by seed mortality, per gridbox area (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).    | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``seedC_floor``          | Seed carbon added by the minimum seed density floor, per gridbox area                             | npft       |
+|                          | (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).                                                         |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``npp_mass``             | NPP per individual, diagnosed from the intra-PFT group and applied to all plants                  | npft,nmasst|
+|                          | ( kg s\ :sup:`-1` ).                                                                              |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``litter_mass``          | Local litterfall per individual ( kg s\ :sup:`-1` ).                                              | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``g_mass``               | Net structural growth per individual: ``npp_mass`` - ``litter_mass`` - recruitment share          | npft,nmasst|
+|                          | ( kg s\ :sup:`-1` ).                                                                              |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``mort_starv``           | Carbon-starvation mortality rate, part of the disturbance mortality ( s\ :sup:`-1` ).             | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``mort``                 | Total mortality rate: baseline plus disturbance ( s\ :sup:`-1` ).                                 | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``mort_dstrb``           | Disturbance mortality rate, including carbon starvation ( s\ :sup:`-1` ).                         | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``frac_mass``            | Overlap-corrected top-down fraction of each mass class (-).                                       | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``cai_mass``             | Crown area index of each mass class (m2 m\ :sup:`-2`).                                            | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | Fractional cover, leaf area and turnover, and canopy height                                                                               |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``frac``                 | Fractional cover of each surface type.                                                            | ntype      |
@@ -672,6 +712,8 @@ Vegetation carbon and related fluxes
 | ``lai_phen``             | PFT leaf area index after phenology (-).                                                          | npft       |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``canht``                | PFT canopy height (m).                                                                            | npft       |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``cai``                  | PFT crown area index (CAI), diagnosed from the RED model (m2 m\ :sup:`-2`).                       | npft       |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``g_leaf``               | PFT leaf turnover rate ([360days]\ :sup:`-1`).                                                    | npft       |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
@@ -699,6 +741,11 @@ Vegetation carbon and related fluxes
 |                          | (kg C m\ :sup:`-2` (360days)\ :sup:`-1`).                                                         |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``npp_dr_out``           | PFT mean NPP of biomass expressed as carbon for driving TRIFFID                                   | npft       |
+|                          | (kg C m\ :sup:`-2` (360days)\ :sup:`-1`). For veg3/RED this is the whole-population NPP           |            |
+|                          | (intra- plus inter-PFT groups), including ``npp_dr_inter``.                                       |            |
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``npp_dr_inter``         | Part of ``npp_dr_out`` from veg3/RED plants overlapped by other PFTs (inter-PFT group),           | npft       |
+|                          | applying the intra-PFT ``npp_mass`` to them. Not seen by the surface exchange                     |            |
 |                          | (kg C m\ :sup:`-2` (360days)\ :sup:`-1`).                                                         |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``nbp_gb``               | Gridbox mean net biosphere productivity. This is NPP minus the sum of all carbon fluxes out of    |            |

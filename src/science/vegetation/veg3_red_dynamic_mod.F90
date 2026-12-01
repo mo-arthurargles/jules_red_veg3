@@ -31,8 +31,6 @@ SUBROUTINE veg3_red_dynamic(                                                   &
                 nnpft,nmasst,                                                  &
                 !IN red_parms
                 red_parms,                                                     &
-                !IN fields
-                growth,mort_add,                                               &
                 !IN state
                 veg_state,red_state                                            &
                 !OUT Diagnostics
@@ -47,10 +45,10 @@ IMPLICIT NONE
 !-----------------------------------------------------------------------------
 ! Objects with INTENT IN
 !-----------------------------------------------------------------------------
-TYPE(red_state_type)  :: red_state
-TYPE(red_parm_type)   :: red_parms
-TYPE(veg_state_type)  :: veg_state
-TYPE(veg3_ctrl_type)  :: veg3_ctrl
+TYPE(red_state_type), INTENT(IN OUT) :: red_state
+TYPE(red_parm_type), INTENT(IN) :: red_parms
+TYPE(veg_state_type), INTENT(IN OUT) :: veg_state
+TYPE(veg3_ctrl_type), INTENT(IN) :: veg3_ctrl
 
 !----------------------------------------------------------------------------
 ! Integers with INTENT IN
@@ -61,10 +59,6 @@ INTEGER, INTENT(IN) :: land_pts,nnpft,veg_index(land_pts),veg_index_pts,nmasst
 ! Reals with INTENT IN
 !----------------------------------------------------------------------------
 REAL, INTENT(IN)   ::                                                          &
-growth(land_pts,nnpft),                                                        &
-              !  The total carbon assimilate across the PFT area. (kgC m-2 of PFT s-1)
-mort_add(land_pts,nnpft,nmasst),                                               &
-              !  Additional plant mortality across plant mass (s-1)
 dt_red
               !  Dynamic vegetation time-step (s)
 
@@ -72,81 +66,91 @@ dt_red
 !Local Vars
 !-----------------------------------------------------------------------------
 INTEGER                ::l,n,k,j
+INTEGER :: i
+REAL :: germination
+              !  Competition-limited seed germination rate. [s-1]
 
 REAL                   ::                                                      &
-P_s(land_pts,nnpft),                                                           &
-              !  Total gridbox carbon assimilate devoted to recruitment.
-              ! (kgC m-2 s-1)
-g0(land_pts,nnpft),                                                            &
-              !  Boundary growth for an individual member of the smallest mass
-              !  cohort. (kgC s-1)
-frac_shade(land_pts,nnpft)
+frac_shade(land_pts,nnpft),                                                    &
               !  Competitive shading of seedlings in each PFT. (-)
+growth_up(nmasst),                                                             &
+              !  Positive structural growth of each mass class.
+              !  [kg C m-2 s-1]
+growth_down(nmasst)
+              !  Magnitude of negative structural growth of each mass class.
+              !  [kg C m-2 s-1]
 
 
 !End of headers
 
 ! Initialise vars
 veg_state%mort_litC(:,:)    = 0.0
-P_s(:,:)                    = 0.0
-g0(:,:)                     = 0.0
 frac_shade(:,:)             = 0.0
+red_state%seedC_in = 0.0
+red_state%seedC_out = 0.0
+red_state%seedC_loss = 0.0
+red_state%seedC_floor = 0.0
 
-! Dynamic demographic loop to update the number density of each PFT across the
-! PFT mass classes.
-DO l = 1,land_pts
+! Pass 1: update each PFT's size structure (growth/mortality) independently.
+! mort_litC remains gridbox-normalised at this point.
+DO i = 1,veg_index_pts
+  l = veg_index(i)
   DO n = 1,nnpft
-    ! Call to partition the PFT growth onto the mass class structure.
-    CALL growth_onto_mass_class(                                               &
-      !IN sizing
-      red_parms%mclass(n),                                                     &
-      !IN PFT parameters
-      red_parms%alpha_recrt(n),                                                &
-      !IN fields
-      veg_state%frac(l,n),growth(l,n),                                         &
-      !IN mass-cohort properties
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n)),                    &
-      red_state%g_mass_scale(n,1:red_parms%mclass(n)),                         &
-      !OUT fields
-      P_s(l,n),g0(l,n)                                                         &
-      )
-
     !Estimate the inter-PFT competition.
     DO j = 1, nnpft
       frac_shade(l,n) = MIN(1.0,frac_shade(l,n) + red_parms%comp_coef(n,j)     &
           * veg_state%frac(l,j))
     END DO
+    germination = 0.0
+    IF (red_state%g_mass(l,n,1) > 0.0)                                         &
+      germination = red_parms%germ_seed(n) * (1.0 - frac_shade(l,n))
+    CALL update_seed_pool(dt_red, red_parms%mass0(n),                          &
+      red_parms%seedC_min(n), red_state%P_s(l,n), germination,                 &
+      red_state%mort_seed(l,n),                                                &
+      red_state%seedNumDensity(l,n), red_state%seedC_out(l,n),                 &
+      red_state%seedC_loss(l,n), red_state%seedC_floor(l,n))
+    red_state%seedC_in(l,n) = red_state%P_s(l,n)
 
-    ! Call to update the PFT number density.
+    ! All plants, intra- and inter-PFT overlapped, share one growth rate.
+    growth_up(:)   = 0.0
+    growth_down(:) = 0.0
+    DO k = 1, red_parms%mclass(n)
+      growth_up(k) = red_state%plantNumDensity(l,n,k)                          &
+                     * MAX(0.0, red_state%g_mass(l,n,k))
+      growth_down(k) = red_state%plantNumDensity(l,n,k)                        &
+                       * MAX(0.0, -red_state%g_mass(l,n,k))
+    END DO
+
+    ! Update the PFT number density, using growth/P_s/mort precomputed by
+    ! veg3_red_assimilate_partition/veg3_mortality_partition.
     CALL update_pft_size_structure(                                            &
-      !IN sizing
-      red_parms%mclass(n),                                                     &
-      !IN Control vars
-      dt_red,                                                                  &
-      !IN PFT parameters
-      red_parms%mort_base(n),red_parms%frac_min(n),                            &
+      !IN sizing and control
+      red_parms%mclass(n), dt_red,                                             &
       !IN fields
-      mort_add(l,n,1:red_parms%mclass(n)),growth(l,n),                         &
-      P_s(l,n),g0(l,n),frac_shade(l,n),                                        &
-      !IN mass-cohort properties
-      red_state%g_mass_scale(n,1:red_parms%mclass(n)),                         &
+      red_state%seedC_out(l,n),                                                &
+      red_state%mort(l,n,1:red_parms%mclass(n)),                               &
+      growth_up(1:red_parms%mclass(n)), growth_down(1:red_parms%mclass(n)),    &
       red_state%mass_cohort(n,1:red_parms%mclass(n)),                          &
-      red_state%crwn_area_mass(n,1:red_parms%mclass(n)),                       &
       !INOUT state
       red_state%plantNumDensity(l,n,1:red_parms%mclass(n)),                    &
-      red_state%mort(l,n,1:red_parms%mclass(n)),                               &
       !OUT diagnostics
       veg_state%mort_litC(l,n)                                                 &
       )
+    veg_state%mort_litC(l,n) = veg_state%mort_litC(l,n)                        &
+                                + red_state%seedC_loss(l,n)
 
-      ! Divide mort_litC by the PFT fraction (not re-estimated yet)
+  END DO
+END DO
+
+! Normalise demographic litter per unit PFT canopy area.
+DO n = 1,nnpft
+  DO l = 1,land_pts
     IF (veg_state%frac(l,n) > 0.0) THEN
       veg_state%mort_litC(l,n) = veg_state%mort_litC(l,n) /                    &
         veg_state%frac(l,n)
     ELSE
       veg_state%mort_litC(l,n) = 0.0
     END IF
-
   END DO
 END DO
 
@@ -154,123 +158,27 @@ END SUBROUTINE veg3_red_dynamic
 !-----------------------------------------------------------------------------
 
 !-----------------------------------------------------------------------------
-SUBROUTINE growth_onto_mass_class(                                             &
-                !IN sizing
-                mclass,                                                        &
-                !IN PFT parameters
-                alpha_recrt,                                                   &
-                !IN fields
-                frac,growth,                                                   &
-                !IN mass-cohort properties
-                plantNumDensity,g_mass_scale,                                  &
-                !OUT fields
-                P_s, g0                                                        &
-                )
-
-IMPLICIT NONE
-
-!-----------------------------------------------------------------------------
-! Integers with INTENT IN
-!-----------------------------------------------------------------------------
-INTEGER, INTENT(IN) :: mclass
-              !  Number of mass classes for this PFT.
-
-!-----------------------------------------------------------------------------
-! Reals with INTENT IN
-!-----------------------------------------------------------------------------
-REAL, INTENT(IN)     ::                                                        &
-alpha_recrt,                                                                   &
-              !  Fraction of PFT growth devoted to recruitment. (-)
-frac,                                                                          &
-              !  PFT fraction across the gridbox. (-)
-growth,                                                                        &
-              !  The total carbon assimilate across the PFT area. (kgC m-2 s-1)
-plantNumDensity(mclass),                                                       &
-              !  Population density within each mass cohort. (m-2)
-g_mass_scale(mclass)
-              !  Allometric scaling of growth across the mass cohorts.
-
-!-----------------------------------------------------------------------------
-! Reals with INTENT OUT
-!-----------------------------------------------------------------------------
-REAL, INTENT(OUT)    ::                                                        &
-P_s,                                                                           &
-              !  Gridbox carbon assimilate devoted to recruitment. (kgC m-2 s-1)
-g0
-              !  Boundary growth for an individual member of the smallest mass
-              !  cohort. (kgC s-1)
-
-!-----------------------------------------------------------------------------
-!Local Vars
-!-----------------------------------------------------------------------------
-INTEGER              :: k
-
-REAL                 ::                                                        &
-p,                                                                             &
-              !  The total PFT carbon assimilate across the gridbox.
-              !  (kgC m-2 s-1)
-g,                                                                             &
-              !  Total gridbox carbon assimilate devoted to vegetation
-              ! structural growth. (kgC m-2 s-1)
-plantNumDensity_g_sum
-              !  Summation of the relative cohort contribution towards the
-              !  total PFT assimilate (m-2)
-
-!End of headers
-
-! Initialise vars
-P_s                     = 0.0
-g0                      = 0.0
-plantNumDensity_g_sum   = 0.0
-
-! Sum product of the number density and the allometric scaling
-DO k = 1, mclass
-  plantNumDensity_g_sum = plantNumDensity_g_sum                                &
-    + plantNumDensity(k) * g_mass_scale(k)
-END DO
-
-! Partition the growth into recruitment and structural growth
-p= frac * growth
-P_s = alpha_recrt * p
-g = (1.0 - alpha_recrt) * p
-
-IF (plantNumDensity_g_sum > 0) THEN
-  g0 = g / plantNumDensity_g_sum
-END IF
-
-IF (growth < 0.0) THEN
-  ! Recruitment does not apply when growth is negative. The associated
-  ! shrinkage is instead applied via g0/g_mass_scale metabolic (phi_g)
-  ! scaling in update_pft_size_structure.
-  P_s = 0.0
-
-  ! Adjust g0 to account for the loss of recruitment
-  IF (plantNumDensity_g_sum > 0) THEN
-    g0 = p / plantNumDensity_g_sum
-  END IF
-
-END IF
-
-END SUBROUTINE growth_onto_mass_class
-!-----------------------------------------------------------------------------
-
-!-----------------------------------------------------------------------------
 SUBROUTINE update_pft_size_structure(                                          &
-                !IN sizing
-                mclass,                                                        &
-                !IN Control vars
-                dt_red,                                                        &
-                !IN PFT parameters
-                mort_base,frac_min,                                            &
+                !IN sizing and control
+                mclass,dt_red,                                                 &
                 !IN fields
-                mort_add,growth,P_s,g0,frac_shade,                             &
-                !IN mass-cohort properties
-                g_mass_scale,mass_cohort,crwn_area_mass,                       &
+                P_s,mort,growth_up,growth_down,mass_cohort,                    &
                 !INOUT state
-                plantNumDensity,mort,                                          &
+                plantNumDensity,                                               &
                 !OUT diagnostics
                 mort_litC                                                      &
                 )
+
+! Description:
+!   Explicit update of one PFT's number density across its mass classes from
+!   growth, shrinkage, recruitment and mortality.
+!
+! Method:
+!   Upward or downward fluxes are formed from the positive or negative
+!   growth of each class. All outflows from a class are scaled together so
+!   that the class cannot be exhausted, conserving plants. The demographic
+!   litter is the
+!   part of the assimilate not retained in the population.
 
 IMPLICIT NONE
 
@@ -285,37 +193,27 @@ INTEGER, INTENT(IN) :: mclass
 !-----------------------------------------------------------------------------
 REAL, INTENT(IN)     ::                                                        &
 dt_red,                                                                        &
-              !  Dynamic vegetation time-step (s)
-mort_base,                                                                     &
-              !  Background mortality rate for this PFT. (s-1)
-frac_min,                                                                      &
-              !  Minimum vegetation fraction for this PFT. (-)
-mort_add(mclass),                                                              &
-              !  Additional plant mortality across plant mass (s-1)
-growth,                                                                        &
-              !  The total carbon assimilate across the PFT area. (kgC m-2 s-1)
+              !  Dynamic vegetation time-step. [s]
 P_s,                                                                           &
-              !  Gridbox carbon assimilate devoted to recruitment. (kgC m-2 s-1)
-g0,                                                                            &
-              !  Boundary growth for an individual member of the smallest mass
-              !  cohort. (kgC s-1)
-frac_shade,                                                                    &
-              !  Competitive shading of seedlings in this PFT.
-g_mass_scale(mclass),                                                          &
-              !  Allometric scaling of growth across the mass cohorts.
-mass_cohort(mclass),                                                           &
-              !  Mass of an individual member of each mass cohort. (kgC)
-crwn_area_mass(mclass)
-              !  Crown area of an individual member of each mass cohort. (m2)
+              !  Gridbox seed carbon transferred to recruits.
+              !  [kg C m-2 s-1]
+mort(mclass),                                                                  &
+              !  Total mortality rate across the mass cohorts, precomputed by
+              !  veg3_mortality_partition. [s-1]
+growth_up(mclass),                                                             &
+              !  Positive structural growth of each mass class. [kg C m-2 s-1]
+growth_down(mclass),                                                           &
+              !  Magnitude of negative structural growth of each mass class.
+              !  [kg C m-2 s-1]
+mass_cohort(mclass)
+              !  Mass of an individual member of each mass cohort. [kg C]
 
 !-----------------------------------------------------------------------------
 ! Reals with INTENT INOUT
 !-----------------------------------------------------------------------------
 REAL, INTENT(IN OUT)  ::                                                       &
-plantNumDensity(mclass),                                                       &
-              !  Population density within each mass cohort. (m-2)
-mort(mclass)
-              !  Mortality rate within each mass cohort. (s-1)
+plantNumDensity(mclass)
+              !  Population density within each mass cohort. [m-2]
 
 !-----------------------------------------------------------------------------
 ! Reals with INTENT OUT
@@ -323,7 +221,7 @@ mort(mclass)
 REAL, INTENT(OUT)    :: mort_litC
               !  Mortality/demographic litter for this PFT, normalised per
               !  unit gridbox area, veg3_red_dynamics renormalises to
-              !  PFT canopy area. (kgC m-2 s-1)
+              !  PFT canopy area. [kg C m-2 s-1]
 
 !-----------------------------------------------------------------------------
 !Local Vars
@@ -331,126 +229,132 @@ REAL, INTENT(OUT)    :: mort_litC
 INTEGER              :: k
 
 REAL                 ::                                                        &
-g_mass(mclass),                                                                &
-              !  Individual growth across the mass cohorts. (kgC s-1)
-dplantNumDensity_dt(mclass),                                                   &
-              !  Net rate of change of population density within each mass
-              ! cohort. (m-2 s-1)
-flux_in(mclass),                                                               &
-              ! Rate of change of population growing into a mass cohort.
-              ! (m-2 s-1)
-flux_out(mclass),                                                              &
-              ! Rate of change of population growing out of a mass cohort.
-              ! (m-2 s-1)
-frac_check
-              ! The difference between the minimum vegetation fraction and the
-              ! updated fraction. (-)
+flux_up(mclass),                                                               &
+              !  Plants growing from each class into the class above.
+              !  [m-2 s-1]
+flux_down(mclass),                                                             &
+              !  Plants shrinking from each class into the class below.
+              !  [m-2 s-1]
+flux_mort(mclass),                                                             &
+              !  Plants lost from each class by mortality. [m-2 s-1]
+flux_recruit,                                                                  &
+              !  Successful recruits into the lowest class. [m-2 s-1]
+outflow,                                                                       &
+              !  Total loss rate of plants from a class. [m-2 s-1]
+dplantNumDensity_dt,                                                           &
+              !  Net rate of change of a class's number density. [m-2 s-1]
+carbon_stored
+              !  Rate of change of the population's carbon. [kg C m-2 s-1]
 
 !End of headers
 
-! Initialise vars
-mort_litC               = 0.0
-frac_check              = 0.0
-g_mass(:)               = 0.0
-dplantNumDensity_dt(:)  = 0.0
-flux_in(:)              = 0.0
-flux_out(:)             = 0.0
+flux_recruit = P_s / mass_cohort(1)
 
 DO k = 1, mclass
+  ! Growth beyond the top class and shrinkage below the lowest class cannot
+  ! move plants; the former goes to litter and the latter is met by
+  ! starvation mortality (veg3_red_assimilate_partition).
+  flux_up(k)   = 0.0
+  flux_down(k) = 0.0
+  IF (k < mclass) flux_up(k) = growth_up(k)                                    &
+                               / (mass_cohort(k+1) - mass_cohort(k))
+  IF (k > 1) flux_down(k) = growth_down(k)                                     &
+                            / (mass_cohort(k) - mass_cohort(k-1))
+  flux_mort(k) = mort(k) * plantNumDensity(k)
 
-  ! Metabolic (phi_g) scaling of growth across the mass classes. When growth
-  ! is negative, this represents the equivalent scaling of litterfall losses:
-  ! litter is dominated by leaf and fine root turnover, which scale with
-  ! metabolic rate (mass**phi_g) rather than with mass itself.
-  g_mass(k) = g0 * g_mass_scale(k)
-
-  IF (growth < 0.0) THEN
-    ! Negative growth is represented as a downward shrinkage flux of
-    ! individuals through the mass classes, the lowest mass class has
-    ! nowhere lower to shrink into, so its share of the loss is instead matched
-    ! by an equivalent mortality rate.
-    mort(k) = mort_base + mort_add(k)
-
-    IF (k == 1) THEN
-      mort(k) = mort(k) - g_mass(k) / mass_cohort(k)
-    END IF
-
-    IF (k < mclass) THEN
-      ! Flux shrinking down into this class from the class above
-      flux_in(k) = - plantNumDensity(k+1) * g_mass(k+1)                        &
-        / (mass_cohort(k+1) - mass_cohort(k))
-    ELSE
-      flux_in(k) = 0.0
-    END IF
-
-    IF (k > 1) THEN
-      ! Flux shrinking out of this class into the class below
-      flux_out(k) = - plantNumDensity(k) * g_mass(k)                           &
-        / (mass_cohort(k) - mass_cohort(k-1))
-    ELSE
-      flux_out(k) = 0.0
-    END IF
-
-  ELSE
-    mort(k) = mort_base + mort_add(k)
-
-    IF (k == 1) THEN
-      ! Seedling flux
-      flux_in(k) = P_s / mass_cohort(k) * (1.0 - frac_shade)
-      mort_litC = mort_litC + frac_shade * P_s
-
-    ELSE
-      ! Flux into mass class
-      flux_in(k) = flux_out(k-1)
-
-    END IF
-
-    IF (k == mclass) THEN
-      ! Truncate growth at the top mass class
-      flux_out(k) = 0.0
-      mort_litC = mort_litC + plantNumDensity(k) * g_mass(k)
-
-    ELSE
-      flux_out(k) = plantNumDensity(k) * g_mass(k) / (mass_cohort(k+1)         &
-        - mass_cohort(k))
-
-    END IF
-
+  ! Prevent the class from being exhausted over a timestep.
+  outflow = flux_up(k) + flux_down(k) + flux_mort(k)
+  IF (outflow * dt_red > plantNumDensity(k)) THEN
+    flux_up(k)   = flux_up(k)   * plantNumDensity(k) / (outflow * dt_red)
+    flux_down(k) = flux_down(k) * plantNumDensity(k) / (outflow * dt_red)
+    flux_mort(k) = flux_mort(k) * plantNumDensity(k) / (outflow * dt_red)
   END IF
-
-  ! Update the number density
-  dplantNumDensity_dt(k) = flux_in(k) - flux_out(k)                            &
-    - mort(k) * plantNumDensity(k)
-
-  !Prevent the mass class from being exhausted over a timestep
-  IF (plantNumDensity(k)                                                       &
-      + (dplantNumDensity_dt(k) * dt_red) < 0.0 ) THEN
-    dplantNumDensity_dt(k) = -plantNumDensity(k) / dt_red
-    mort_litC =  mort_litC                                                     &
-      + (dplantNumDensity_dt(k) - flux_out(k))                                 &
-      * mass_cohort(k)
-
-  ELSE
-    mort_litC = mort_litC + mort(k)                                            &
-    * plantNumDensity(k) * mass_cohort(k)
-
-  END IF
-
-  plantNumDensity(k) = plantNumDensity(k)                                      &
-      + dplantNumDensity_dt(k) * dt_red
-  frac_check = frac_check + plantNumDensity(k)                                 &
-    * crwn_area_mass(k)
-
 END DO
 
-! If the resultant vegetation fraction is less than the minimum
-! fraction, add trees to the lowest mass class to make up the difference
-IF (frac_check < frac_min) THEN
-  plantNumDensity(1) = plantNumDensity(1)                                      &
-    +(frac_min - frac_check) / crwn_area_mass(1)
-END IF
+carbon_stored = 0.0
+DO k = 1, mclass
+  dplantNumDensity_dt = - flux_up(k) - flux_down(k) - flux_mort(k)
+  IF (k == 1) dplantNumDensity_dt = dplantNumDensity_dt + flux_recruit
+  IF (k > 1) dplantNumDensity_dt = dplantNumDensity_dt + flux_up(k-1)
+  IF (k < mclass) dplantNumDensity_dt = dplantNumDensity_dt + flux_down(k+1)
+
+  carbon_stored = carbon_stored + dplantNumDensity_dt * mass_cohort(k)
+  plantNumDensity(k) = MAX(0.0,                                                &
+                           plantNumDensity(k) + dplantNumDensity_dt * dt_red)
+END DO
+
+! Assimilate (P_s plus net structural growth) not retained in the population.
+mort_litC = P_s + SUM(growth_up) - SUM(growth_down) - carbon_stored
 
 END SUBROUTINE update_pft_size_structure
+!-----------------------------------------------------------------------------
+SUBROUTINE update_seed_pool(dt_red, mass0, seedC_min, P_s, germination,        &
+                            mort_seed, seedNumDensity, seedC_out, seedC_loss,  &
+                            seedC_floor)
+
+! Description:
+!   Explicit update of one PFT's gridbox seed number density from
+!   reproduction, germination and seed mortality.
+!
+! Method:
+!   Germination and mortality are scaled together so that the pool cannot
+!   be exhausted over a timestep, as for the mass classes. The minimum seed
+!   carbon is applied only when the updated pool falls below it and is
+!   reported separately from reproductive seed input.
+
+IMPLICIT NONE
+
+REAL, INTENT(IN) :: dt_red
+              !  Dynamic vegetation time-step. [s]
+REAL, INTENT(IN) :: mass0
+              !  Mass of an individual seed or recruit. [kg C]
+REAL, INTENT(IN) :: seedC_min
+              !  Minimum gridbox seed carbon density. [kg C m-2]
+REAL, INTENT(IN) :: P_s
+              !  Gridbox carbon assimilate devoted to reproduction.
+              !  [kg C m-2 s-1]
+REAL, INTENT(IN) :: germination
+              !  Competition-limited germination rate. [s-1]
+REAL, INTENT(IN) :: mort_seed
+              !  Total seed mortality rate (mort_seed_base +
+              !  mort_seed_dstrb). [s-1]
+REAL, INTENT(IN OUT) :: seedNumDensity
+              !  Gridbox seed number density. [m-2]
+REAL, INTENT(OUT) :: seedC_out
+              !  Seed carbon germinating into recruits. [kg C m-2 s-1]
+REAL, INTENT(OUT) :: seedC_loss
+              !  Seed carbon lost by mortality. [kg C m-2 s-1]
+REAL, INTENT(OUT) :: seedC_floor
+              !  Carbon added by the minimum seed-pool floor. [kg C m-2 s-1]
+
+REAL :: flux_germ
+              !  Seeds germinating. [m-2 s-1]
+REAL :: flux_mort
+              !  Seeds lost by mortality. [m-2 s-1]
+REAL :: outflow
+              !  Total loss rate of seeds. [m-2 s-1]
+
+!End of headers
+
+flux_germ = germination * seedNumDensity
+flux_mort = mort_seed * seedNumDensity
+
+! Prevent the pool from being exhausted over a timestep.
+outflow = flux_germ + flux_mort
+IF (outflow * dt_red > seedNumDensity) THEN
+  flux_germ = flux_germ * seedNumDensity / (outflow * dt_red)
+  flux_mort = flux_mort * seedNumDensity / (outflow * dt_red)
+END IF
+
+seedNumDensity = seedNumDensity                                                &
+                 + (P_s / mass0 - flux_germ - flux_mort) * dt_red
+seedC_floor = MAX(0.0, seedC_min - mass0 * seedNumDensity) / dt_red
+seedNumDensity = MAX(seedC_min / mass0, seedNumDensity)
+
+seedC_out  = flux_germ * mass0
+seedC_loss = flux_mort * mass0
+
+END SUBROUTINE update_seed_pool
 !-----------------------------------------------------------------------------
 
 END MODULE veg3_red_dynamic_mod

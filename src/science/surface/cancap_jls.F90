@@ -129,8 +129,9 @@ ELSE IF (can_model == 3 .OR. can_model == 4) THEN
       wood = stemc_from_prognostics(ft - nnpft, ht(l) )
 
     ELSE IF (l_red) THEN
-      leaf = veg_state%leafC(l,ft)
-      wood = veg_state%woodC(l,ft)
+      ! Physical means include intra-PFT but exclude inter-PFT overlap.
+      leaf = veg_state%leafC_intra(l,ft)
+      wood = veg_state%woodC_intra(l,ft)
 
     ELSE
       lai_bal(l) = ( a_ws(ft) * eta_sl(ft) * ht(l) /                           &

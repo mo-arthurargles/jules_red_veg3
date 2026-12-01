@@ -33,8 +33,8 @@ IMPLICIT NONE
 
 TYPE :: veg3_ctrl_type
   INTEGER :: land_pts,nsurft,npft,nnpft,soil,triffid_period,nstep_trif,nmasst, &
-             phenol_period,nstep_phen
-  REAL    :: timestep,frac_min,dt_red,dt_phen_360d
+             phenol_period,nstep_phen,npft_totmclass
+  REAL    :: timestep,dt_red,dt_phen_360d
              ! dt_red - Length of the RED/vegetation dynamics coupling
              !          timestep (s).
              ! dt_phen_360d - Length of the phenology coupling timestep
@@ -67,13 +67,54 @@ TYPE :: red_parm_type
     phi_h(:),                                                                  &
     phi_l(:),                                                                  &
     comp_coef(:,:),                                                            &
-    frac_min(:),                                                               &
-    mclass_geom_mult(:)
+    seedNumDensity_min(:),                                                     &
+              ! Minimum gridbox seed number density. (m-2)
+    seedNumDensity_initial(:),                                                 &
+              ! Initial gridbox seed number density. (m-2)
+    seedC_min(:),                                                              &
+              ! Minimum gridbox seed carbon density, derived as
+              ! mass0 * seedNumDensity_min. (kg C m-2)
+    germ_seed(:),                                                              &
+              ! Unshaded seed germination rate. (s-1)
+    mort_seed_base(:),                                                         &
+              ! Baseline seed mortality rate, diagnosed from tau_seed_g,
+              ! tau_seed_h and f_rs under equilibrium assumptions. (s-1)
+    mclass_geom_mult(:),                                                       &
+    k_cai(:)
+              ! PFT crown overlap coefficient used to determine the total
+              ! PFT canopy area / vegetation fraction. (-)
 END TYPE red_parm_type
 
 TYPE(veg3_ctrl_type)   :: veg3_ctrl
 TYPE(litter_parm_type) :: litter_parms
 TYPE(red_parm_type)    :: red_parms
+
+!Set up object containing everything we need for soil carbon coupling
+
+TYPE :: soil_parm_type
+  LOGICAL :: l_layeredc
+              ! Layered (.TRUE.) or single-layer (.FALSE.) soil carbon.
+  INTEGER :: soil_bgc_model
+              ! Soil biogeochemistry model in use.
+  INTEGER :: dim_cslayer
+              ! Number of soil carbon layers.
+  INTEGER :: dim_cs1
+              ! Number of soil carbon pools.
+  REAL    :: tau_lit
+              ! Litter decomposition rate exponent for the vertical litter
+              ! profile (m-1).
+  REAL    :: litc_norm
+              ! Normalisation for the vertical litter profile.
+  REAL    :: resp_frac_a
+  REAL    :: resp_frac_b
+  REAL    :: resp_frac_c
+              ! Coefficients relating clay content to the fraction of soil
+              ! respiration that forms new soil C.
+  REAL, ALLOCATABLE :: dzsoil(:)
+              ! Soil layer thicknesses (m).
+END TYPE soil_parm_type
+
+TYPE(soil_parm_type)   :: soil_parms
 
 !Private by default
 PRIVATE
@@ -82,13 +123,13 @@ PRIVATE
 PUBLIC :: veg3_parm_init, veg3_parm_allocate, check_jules_red_parms
 
 !Expose data
-PUBLIC :: veg3_ctrl, litter_parms, red_parms, l_red
+PUBLIC :: veg3_ctrl, litter_parms, red_parms, soil_parms, l_red
 
 !Expose data structures
-PUBLIC :: veg3_ctrl_type, litter_parm_type, red_parm_type
+PUBLIC :: veg3_ctrl_type, litter_parm_type, red_parm_type, soil_parm_type
 
 !Allow external code to read but not write
-PROTECTED :: litter_parms, veg3_ctrl, red_parms
+PROTECTED :: litter_parms, veg3_ctrl, red_parms, soil_parms
 
 CHARACTER(LEN=*), PARAMETER, PRIVATE :: ModuleName='VEG3_PARM_MOD'
 
@@ -98,6 +139,7 @@ CONTAINS
 SUBROUTINE veg3_parm_allocate(land_pts,nsurft,nnpft,npft)
 
 USE missing_data_mod, ONLY: rmdi, imdi
+USE ancil_info,       ONLY: dim_cslayer
 
 IMPLICIT NONE
 INTEGER, INTENT(IN) :: land_pts, nsurft, nnpft, npft
@@ -124,9 +166,17 @@ ALLOCATE(red_parms%phi_a              (nnpft))
 ALLOCATE(red_parms%phi_g              (nnpft))
 ALLOCATE(red_parms%phi_h              (nnpft))
 ALLOCATE(red_parms%phi_l              (nnpft))
-ALLOCATE(red_parms%frac_min           (nnpft))
+ALLOCATE(red_parms%seedNumDensity_min (nnpft))
+ALLOCATE(red_parms%seedNumDensity_initial(nnpft))
+ALLOCATE(red_parms%seedC_min          (nnpft))
+ALLOCATE(red_parms%germ_seed          (nnpft))
+ALLOCATE(red_parms%mort_seed_base     (nnpft))
 ALLOCATE(red_parms%comp_coef          (nnpft,nnpft))
 ALLOCATE(red_parms%mclass_geom_mult   (nnpft))
+ALLOCATE(red_parms%k_cai              (nnpft))
+
+! Allocate soil_parm_type
+ALLOCATE(soil_parms%dzsoil(dim_cslayer))
 
 litter_parms%g_wood          = rmdi
 litter_parms%g_leaf          = rmdi
@@ -145,9 +195,16 @@ red_parms%phi_a              = rmdi
 red_parms%phi_g              = rmdi
 red_parms%phi_h              = rmdi
 red_parms%phi_l              = rmdi
-red_parms%frac_min           = rmdi
+red_parms%seedNumDensity_min = rmdi
+red_parms%seedNumDensity_initial = rmdi
+red_parms%seedC_min          = rmdi
+red_parms%germ_seed          = rmdi
+red_parms%mort_seed_base     = rmdi
 red_parms%comp_coef          = rmdi
 red_parms%mclass_geom_mult   = rmdi
+red_parms%k_cai              = rmdi
+
+soil_parms%dzsoil             = rmdi
 
 RETURN
 END SUBROUTINE veg3_parm_allocate
@@ -160,23 +217,47 @@ SUBROUTINE veg3_set_parms(land_pts,nsurft,nnpft,npft,nmasst)
 USE pftparm,                  ONLY: g_leaf_0
 USE trif,                     ONLY: g_root, g_wood
 ! Above only allocated if triffid on - needs to be addressed
-USE jules_vegetation_mod,     ONLY: l_triffid, triffid_period,frac_min,        &
-                                    phenol_period
+USE jules_vegetation_mod,     ONLY: l_triffid, triffid_period, phenol_period
 
 USE red_io,                   ONLY: alpha_recrt, crwn_area0, dom_order,        &
                                     height0, lai_bal0, mass0, massi, mclass,   &
-                                    mort_base, phi_a, phi_g, phi_h, phi_l
+                                    mort_base, phi_a, phi_g, phi_h, phi_l,     &
+                                    k_cai, tau_seed_g, tau_seed_h, f_rs,       &
+                                    seedNumDensity_min, seedNumDensity_initial
+USE jules_print_mgr,          ONLY: jules_print, jules_message
+USE missing_data_mod, ONLY: rmdi
+USE, INTRINSIC :: ieee_arithmetic, ONLY: IEEE_IS_FINITE
+USE ereport_mod, ONLY: ereport
 !Get the timestep length
 USE timestep_mod,             ONLY: timestep
 USE conversions_mod,          ONLY: rsec_per_day
 
-USE jules_surface_types_mod,  ONLY: soil
+USE jules_surface_types_mod,  ONLY: soil, c3_crop, c4_crop, c3_pasture,        &
+                                    c4_pasture, c3_irrig, c4_irrig
+
+!Soil carbon coupling parameters
+USE jules_soil_biogeochem_mod, ONLY: l_layeredC, soil_bgc_model, tau_lit
+USE ancil_info,                ONLY: dim_cslayer, dim_cs1
+#if !defined(UM_JULES)
+USE jules_soil_mod,            ONLY: dzsoil
+USE veg_param,                 ONLY: litc_norm
+#endif
 
 IMPLICIT NONE
 
 INTEGER, INTENT(IN) :: land_pts, nsurft, nnpft, npft, nmasst
 
 INTEGER :: n,k
+INTEGER :: errorstatus
+CHARACTER(LEN=160) :: message_text
+REAL, PARAMETER :: seedling_cover_min = 1.0e-6
+REAL :: seed_cover_cai
+
+! Coefficients relating clay content to the fraction of soil respiration
+! that forms new soil C (i.e. is NOT released to the atmosphere).
+REAL, PARAMETER :: resp_frac_a_local = 4.0895
+REAL, PARAMETER :: resp_frac_b_local = 2.672
+REAL, PARAMETER :: resp_frac_c_local = -0.0786
 
 !End of header
 
@@ -208,8 +289,8 @@ IF (l_red .AND. l_triffid) THEN
   veg3_ctrl%nnpft    = nnpft
   veg3_ctrl%npft     = npft
   veg3_ctrl%nmasst   = nmasst
+  veg3_ctrl%npft_totmclass = nnpft * nmasst
   veg3_ctrl%soil     = soil
-  veg3_ctrl%frac_min = frac_min
 
   ! Convert to s-1 from 360d-1
   litter_parms%g_wood(:) = g_wood(1:nnpft)   / rsec_per_day / 360.0
@@ -231,11 +312,64 @@ IF (l_red .AND. l_triffid) THEN
   red_parms%phi_h(:)            = phi_h(1:nnpft)
   red_parms%phi_l(:)            = phi_l(1:nnpft)
   red_parms%mclass_geom_mult(:) = 1.0 ! Default assumes 1 mass class
-  red_parms%frac_min(:)         = frac_min
+  red_parms%k_cai(:)            = k_cai(1:nnpft)
 
   red_parms%comp_coef(:,:)      = 0.0
 
+  CALL jules_print('VEG3_SET_PARMS',                                           &
+    'Seed mortality estimated from tau_s, tau_g, and f_rs:')
   DO n = 1,nnpft
+    IF (.NOT. ALL(IEEE_IS_FINITE([tau_seed_g(n), tau_seed_h(n),                &
+        f_rs(n), k_cai(n), crwn_area0(n), mass0(n)])) .OR.                     &
+        tau_seed_g(n) <= 0.0 .OR. tau_seed_h(n) < 0.0 .OR.                     &
+        f_rs(n) <= 0.0 .OR. f_rs(n) > 1.0 .OR.                                 &
+        k_cai(n) <= 0.0 .OR. crwn_area0(n) <= 0.0 .OR. mass0(n) <= 0.0) THEN
+      errorstatus = 1
+      WRITE(message_text, '(A,I0,A,6(ES12.4,1X))')                             &
+        'Invalid RED seed parameters for PFT ', n,                             &
+        ' (tau_seed_g, tau_seed_h, f_rs, k_cai, crwn_area0, mass0): ',         &
+        tau_seed_g(n), tau_seed_h(n), f_rs(n), k_cai(n),                       &
+        crwn_area0(n), mass0(n)
+      CALL ereport('VEG3_SET_PARMS', errorstatus, message_text)
+    END IF
+
+    ! Equilibrium seed pool: a fraction f_rs of seeds survive to germinate
+    ! over the mean residence time tau_seed_g + tau_seed_h (360days).
+    red_parms%germ_seed(n) = 1.0 /                                             &
+      ((tau_seed_g(n) + tau_seed_h(n)) * rsec_per_day * 360.0)
+    red_parms%mort_seed_base(n) = red_parms%germ_seed(n) *                     &
+      (1.0 - f_rs(n)) / f_rs(n)
+    WRITE(jules_message, '(A,I0,A,ES12.4,A)') '  PFT ', n,                     &
+      ': mort_seed_base = ',                                                   &
+      red_parms%mort_seed_base(n) * rsec_per_day * 360.0, ' (360d)-1'
+    CALL jules_print('VEG3_SET_PARMS', jules_message)
+
+    red_parms%seedNumDensity_min(n) = seedNumDensity_min(n)
+    IF (ABS(seedNumDensity_min(n) - rmdi) < EPSILON(1.0)) THEN
+      ! Density that, as seedlings, would cover seedling_cover_min. Series
+      ! for -LOG(1-cover) retains precision at small cover.
+      seed_cover_cai = seedling_cover_min + seedling_cover_min**2 / 2.0
+      red_parms%seedNumDensity_min(n) = seed_cover_cai /                       &
+        (k_cai(n) * crwn_area0(n))
+      IF (ANY(n == [c3_crop, c4_crop, c3_pasture, c4_pasture,                  &
+                    c3_irrig, c4_irrig])) red_parms%seedNumDensity_min(n) = 0.0
+    END IF
+    red_parms%seedNumDensity_initial(n) = seedNumDensity_initial(n)
+    IF (ABS(seedNumDensity_initial(n) - rmdi) < EPSILON(1.0))                  &
+      red_parms%seedNumDensity_initial(n) = red_parms%seedNumDensity_min(n)
+    IF (.NOT. ALL(IEEE_IS_FINITE([red_parms%seedNumDensity_min(n),             &
+        red_parms%seedNumDensity_initial(n)])) .OR.                            &
+        MIN(red_parms%seedNumDensity_min(n),                                   &
+            red_parms%seedNumDensity_initial(n)) < 0.0) THEN
+      errorstatus = 2
+      WRITE(message_text, '(A,I0,A,2(ES12.4,1X))')                             &
+        'Invalid seedNumDensity_min/seedNumDensity_initial for PFT ', n,       &
+        ': ', red_parms%seedNumDensity_min(n),                                 &
+        red_parms%seedNumDensity_initial(n)
+      CALL ereport('VEG3_SET_PARMS', errorstatus, message_text)
+    END IF
+    red_parms%seedC_min(n) = mass0(n) * red_parms%seedNumDensity_min(n)
+
     ! Cycle through the PFTs
     ! Update mclass_geom_mult for each PFT
     ! mclass_geom_mult is used to calculate the geometric spacingbetween mass
@@ -260,7 +394,26 @@ IF (l_red .AND. l_triffid) THEN
       END IF
 
     END DO
+
+
   END DO
+
+  ! Soil carbon coupling parameters
+  soil_parms%l_layeredc    = l_layeredC
+  soil_parms%soil_bgc_model = soil_bgc_model
+  soil_parms%dim_cslayer   = dim_cslayer
+  soil_parms%dim_cs1       = dim_cs1
+  soil_parms%tau_lit       = tau_lit
+  soil_parms%resp_frac_a   = resp_frac_a_local
+  soil_parms%resp_frac_b   = resp_frac_b_local
+  soil_parms%resp_frac_c   = resp_frac_c_local
+#if !defined(UM_JULES)
+  soil_parms%litc_norm     = litc_norm
+  soil_parms%dzsoil(:)     = dzsoil(1:dim_cslayer)
+#else
+  soil_parms%litc_norm     = 1.0
+  soil_parms%dzsoil(:)     = 0.0
+#endif
 
 END IF
 
@@ -288,6 +441,9 @@ SUBROUTINE check_jules_red_parms()
 
 USE ereport_mod,     ONLY: ereport
 USE jules_print_mgr, ONLY: jules_print, jules_message
+USE jules_soil_biogeochem_mod, ONLY: soil_model_4pool, soil_bgc_model
+USE ancil_info,      ONLY: nmasst
+USE jules_surface_mod, ONLY: all_tiles
 
 IMPLICIT NONE
 
@@ -301,6 +457,20 @@ CHARACTER(LEN=*), PARAMETER :: RoutineName='CHECK_JULES_RED_PARMS'
 !-----------------------------------------------------------------------------
 error_sum = 0
 IF ( l_red ) THEN
+  IF (all_tiles /= 1) THEN
+    error_sum = error_sum + 1
+    CALL jules_print(RoutineName,                                              &
+      "RED seed recruitment requires all_tiles=1 for absent PFTs")
+  END IF
+
+  ! soil_bgc_4pool_control only supports the 4-pool soil carbon model
+  ! (layered or single-layer).
+  IF ( soil_bgc_model /= soil_model_4pool ) THEN
+    error_sum = error_sum + 1
+    CALL jules_print(RoutineName, "l_red requires soil_bgc_model=" //          &
+      "soil_model_4pool")
+  END IF
+
   IF ( ANY( red_parms%alpha_recrt(:) < 0 ) ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for alpha_recrt")
@@ -333,6 +503,10 @@ IF ( l_red ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for mclass")
   END IF
+  IF ( ANY( red_parms%mclass(:) > nmasst ) ) THEN
+    error_sum = error_sum + 1
+    CALL jules_print(RoutineName, "mclass exceeds nmasst")
+  END IF
   IF ( ANY( red_parms%mort_base(:) < 0 ) ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for mort_base")
@@ -352,6 +526,10 @@ IF ( l_red ) THEN
   IF ( ANY( red_parms%phi_l(:) < 0 ) ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for phi_l")
+  END IF
+  IF ( ANY( red_parms%k_cai(:) < 0 ) ) THEN
+    error_sum = error_sum + 1
+    CALL jules_print(RoutineName, "No value for k_cai")
   END IF
 END IF
 

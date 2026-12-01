@@ -131,3 +131,74 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
 
    The allometric/power scaling of PFT mass to PFT leaf area index.
 
+
+.. nml:member:: k_cai
+
+   :type: real(npft)
+   :default: 1.25
+
+   Dimensionless PFT crown-overlap coefficient for RED's closed-canopy scheme.
+   Controls how quickly canopy cover saturates as crown area index increases;
+   larger values give greater cover for the same crown area index.
+   Must be positive.
+
+
+.. nml:member:: tau_seed_g
+
+   :type: real(npft)
+   :default: 0.04
+
+   Mean germination time (360 days) of seeds in the RED seed pool when the
+   assimilate available to the smallest mass class is positive. Must be
+   positive.
+
+
+.. nml:member:: tau_seed_h
+
+   :type: real(npft)
+   :default: 0.5
+
+   Mean hibernation time (360 days) of seeds in the RED seed pool. Must not be
+   negative.
+
+
+.. nml:member:: f_rs
+
+   :type: real(npft)
+   :default: 0.35
+
+   Fraction of seeds that survive to germinate in the absence of competition
+   from established plants (Moore et al., 2023). Must be in the range (0, 1].
+
+   The baseline seed mortality rate is diagnosed under equilibrium
+   assumptions as
+
+   .. math::
+
+      m_{seed,base} = \frac{1 - f_{rs}}{f_{rs}} \, \frac{1}{\tau_{seed,g} + \tau_{seed,h}}
+
+   (/360 days) and is printed at initialisation as ``mort_seed_base``.
+
+
+.. nml:member:: seedNumDensity_min
+
+   :type: real(npft)
+   :default: Derived
+
+   Minimum gridbox seed number density (m\ :sup:`-2`). The seed pool is reset
+   to this value only when it falls below it; this is a safeguard and is not
+   diagnosed as a flux. The corresponding minimum seed carbon is
+   :nml:mem:`mass0` multiplied by this value.
+
+   If omitted, natural PFTs use the density that, if all seeds were
+   seedlings, would cover a fraction 10\ :sup:`-6` of the gridbox. Crop,
+   pasture and irrigated crop PFTs default to zero.
+
+
+.. nml:member:: seedNumDensity_initial
+
+   :type: real(npft)
+   :default: seedNumDensity_min
+
+   Initial gridbox seed number density (m\ :sup:`-2`), used when
+   ``seedNumDensity`` is not provided in the initial conditions.

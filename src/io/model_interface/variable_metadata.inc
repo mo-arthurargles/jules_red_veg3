@@ -5,6 +5,9 @@
 ! which you should have received as part of this distribution.
 ! *****************************COPYRIGHT**************************************
 
+! Some of the content of this file has been produced with the assistance of
+! GitHub Copilot.
+
 !-----------------------------------------------------------------------------
 ! DATA statements for variable metadata
 !-----------------------------------------------------------------------------
@@ -9694,5 +9697,252 @@ DATA metadata(749) / var_metadata(                                             &
     "Water abstracted from reservoirs",                                        &
 ! Units
     "kg s-1"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for cai
+!-----------------------------------------------------------------------------
+DATA metadata(750) / var_metadata(                                             &
+! String identifier
+    'cai',                                                                     &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "PFT crown area index (CAI), diagnosed from the RED model",                &
+! Units
+    "m2 m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for plantNumDensity_intra
+!-----------------------------------------------------------------------------
+DATA metadata(751) / var_metadata(                                             &
+! String identifier
+    'plantNumDensity_intra',                                                   &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Number density of plants not overlapped by other PFTs (intra-PFT group)", &
+! Units
+    "m-2"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for plantNumDensity_inter
+!-----------------------------------------------------------------------------
+DATA metadata(752) / var_metadata(                                             &
+! String identifier
+    'plantNumDensity_inter',                                                   &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Number density of plants overlapped by other PFTs (inter-PFT group)",     &
+! Units
+    "m-2"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for npp_mass
+!-----------------------------------------------------------------------------
+DATA metadata(753) / var_metadata(                                             &
+! String identifier
+    'npp_mass',                                                                &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "NPP per individual in each mass class (from the intra-PFT group)",        &
+! Units
+    "kg s-1"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for litter_mass
+!-----------------------------------------------------------------------------
+DATA metadata(754) / var_metadata(                                             &
+! String identifier
+    'litter_mass',                                                             &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Local litterfall per individual in each mass class",                      &
+! Units
+    "kg s-1"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for g_mass
+!-----------------------------------------------------------------------------
+DATA metadata(755) / var_metadata(                                             &
+! String identifier
+    'g_mass',                                                                  &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Net structural growth per individual in each mass class",                 &
+! Units
+    "kg s-1"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort_starv
+!-----------------------------------------------------------------------------
+DATA metadata(756) / var_metadata(                                             &
+! String identifier
+    'mort_starv',                                                              &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Carbon-starvation mortality rate in each mass class",                     &
+! Units
+    "s-1"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for npp_dr_inter
+!-----------------------------------------------------------------------------
+DATA metadata(757) / var_metadata(                                             &
+! String identifier
+    'npp_dr_inter',                                                            &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "NPP driving RED from plants overlapped by other PFTs",                    &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for frac_mass
+!-----------------------------------------------------------------------------
+DATA metadata(758) / var_metadata(                                             &
+! String identifier
+    'frac_mass',                                                               &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Overlap-corrected top-down fraction of each mass class",                  &
+! Units
+    "1"                                                                        &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for cai_mass
+!-----------------------------------------------------------------------------
+DATA metadata(759) / var_metadata(                                             &
+! String identifier
+    'cai_mass',                                                                &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Crown area index of each mass class",                                     &
+! Units
+    "m2 m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort
+!-----------------------------------------------------------------------------
+DATA metadata(760) / var_metadata(                                             &
+! String identifier
+    'mort',                                                                    &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Total mortality rate in each mass class",                                 &
+! Units
+    "s-1"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort_dstrb
+!-----------------------------------------------------------------------------
+DATA metadata(761) / var_metadata(                                             &
+! String identifier
+    'mort_dstrb',                                                              &
+! Variable type
+    var_type_nmasst,                                                           &
+! Long name
+    "Disturbance mortality rate in each mass class",                           &
+! Units
+    "s-1"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedNumDensity
+!-----------------------------------------------------------------------------
+DATA metadata(762) / var_metadata(                                             &
+! String identifier
+    'seedNumDensity',                                                          &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed number density per gridbox area",                                &
+! Units
+    "m-2"                                                                      &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC
+!-----------------------------------------------------------------------------
+DATA metadata(763) / var_metadata(                                             &
+! String identifier
+    'seedC',                                                                   &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon density per gridbox area",                                &
+! Units
+    "kg m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_in
+!-----------------------------------------------------------------------------
+DATA metadata(764) / var_metadata(                                             &
+! String identifier
+    'seedC_in',                                                                &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED reproductive carbon entering the seed pool per gridbox area",         &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_out
+!-----------------------------------------------------------------------------
+DATA metadata(765) / var_metadata(                                             &
+! String identifier
+    'seedC_out',                                                               &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon germinating into recruits per gridbox area",              &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_loss
+!-----------------------------------------------------------------------------
+DATA metadata(766) / var_metadata(                                             &
+! String identifier
+    'seedC_loss',                                                              &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED seed carbon lost by mortality per gridbox area",                      &
+! Units
+    "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for litC_store
+!-----------------------------------------------------------------------------
+DATA metadata(767) / var_metadata(                                             &
+! String identifier
+    'litC_store',                                                              &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED PFT litter retained while PFT cover is zero, per gridbox area",       &
+! Units
+    "kg m-2"                                                                   &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for seedC_floor
+!-----------------------------------------------------------------------------
+DATA metadata(768) / var_metadata(                                             &
+! String identifier
+    'seedC_floor',                                                             &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED carbon added to the seed pool by its minimum-density floor",         &
+! Units
+    "kg m-2 per 360days"                                                       &
   ) /
 #endif
