@@ -56,11 +56,18 @@ TYPE :: red_parm_type
     dom_order(:)
   REAL, ALLOCATABLE ::                                                         &
     alpha_recrt(:),                                                            &
-    crwn_area0(:),                                                             &
-    height0(:),                                                                &
-    lai_bal0(:),                                                               &
-    mass0(:),                                                                  &
-    massi(:),                                                                  &
+    crwn_area_ref(:),                                                          &
+              ! Crown area at mass_ref. [m2]
+    height_ref(:),                                                             &
+              ! Height at mass_ref. [m]
+    lai_bal_ref(:),                                                            &
+              ! Balanced leaf area index at mass_ref. [m2 m-2]
+    mass_ref(:),                                                               &
+              ! Allometry reference mass. [kg C]
+    mass_seed(:),                                                              &
+              ! Individual seed/recruit mass and lowest mass class. [kg C]
+    mass_max(:),                                                               &
+              ! Highest mass class. [kg C]
     mort_base(:),                                                              &
     phi_a(:),                                                                  &
     phi_g(:),                                                                  &
@@ -73,7 +80,7 @@ TYPE :: red_parm_type
               ! Initial gridbox seed number density. (m-2)
     seedC_min(:),                                                              &
               ! Minimum gridbox seed carbon density, derived as
-              ! mass0 * seedNumDensity_min. (kg C m-2)
+              ! mass_seed * seedNumDensity_min. (kg C m-2)
     germ_seed(:),                                                              &
               ! Unshaded seed germination rate. (s-1)
     mort_seed_base(:),                                                         &
@@ -154,12 +161,13 @@ ALLOCATE(litter_parms%g_root(nnpft))
 
 ! Allocate red_data_type
 ALLOCATE(red_parms%alpha_recrt        (nnpft))
-ALLOCATE(red_parms%crwn_area0         (nnpft))
+ALLOCATE(red_parms%crwn_area_ref      (nnpft))
 ALLOCATE(red_parms%dom_order          (nnpft))
-ALLOCATE(red_parms%height0            (nnpft))
-ALLOCATE(red_parms%lai_bal0           (nnpft))
-ALLOCATE(red_parms%mass0              (nnpft))
-ALLOCATE(red_parms%massi              (nnpft))
+ALLOCATE(red_parms%height_ref         (nnpft))
+ALLOCATE(red_parms%lai_bal_ref        (nnpft))
+ALLOCATE(red_parms%mass_ref           (nnpft))
+ALLOCATE(red_parms%mass_seed          (nnpft))
+ALLOCATE(red_parms%mass_max           (nnpft))
 ALLOCATE(red_parms%mclass             (nnpft))
 ALLOCATE(red_parms%mort_base          (nnpft))
 ALLOCATE(red_parms%phi_a              (nnpft))
@@ -183,12 +191,13 @@ litter_parms%g_leaf          = rmdi
 litter_parms%g_root          = rmdi
 
 red_parms%alpha_recrt        = rmdi
-red_parms%crwn_area0         = rmdi
+red_parms%crwn_area_ref      = rmdi
 red_parms%dom_order          = rmdi
-red_parms%height0            = rmdi
-red_parms%lai_bal0           = rmdi
-red_parms%mass0              = rmdi
-red_parms%massi              = rmdi
+red_parms%height_ref         = rmdi
+red_parms%lai_bal_ref        = rmdi
+red_parms%mass_ref           = rmdi
+red_parms%mass_seed          = rmdi
+red_parms%mass_max           = rmdi
 red_parms%mclass             = imdi
 red_parms%mort_base          = rmdi
 red_parms%phi_a              = rmdi
@@ -219,8 +228,9 @@ USE trif,                     ONLY: g_root, g_wood
 ! Above only allocated if triffid on - needs to be addressed
 USE jules_vegetation_mod,     ONLY: l_triffid, triffid_period, phenol_period
 
-USE red_io,                   ONLY: alpha_recrt, crwn_area0, dom_order,        &
-                                    height0, lai_bal0, mass0, massi, mclass,   &
+USE red_io,                   ONLY: alpha_recrt, crwn_area_ref, dom_order,     &
+                                    height_ref, lai_bal_ref, mass_ref,         &
+                                    mass_seed, mass_max, mclass,               &
                                     mort_base, phi_a, phi_g, phi_h, phi_l,     &
                                     k_cai, tau_seed_g, tau_seed_h, f_rs,       &
                                     seedNumDensity_min, seedNumDensity_initial
@@ -249,7 +259,7 @@ INTEGER, INTENT(IN) :: land_pts, nsurft, nnpft, npft, nmasst
 
 INTEGER :: n,k
 INTEGER :: errorstatus
-CHARACTER(LEN=160) :: message_text
+CHARACTER(LEN=512) :: message_text
 REAL, PARAMETER :: seedling_cover_min = 1.0e-6
 REAL :: seed_cover_cai
 
@@ -299,12 +309,13 @@ IF (l_red .AND. l_triffid) THEN
 
   !RED
   red_parms%alpha_recrt(:)      = alpha_recrt(1:nnpft)
-  red_parms%crwn_area0(:)       = crwn_area0(1:nnpft)
+  red_parms%crwn_area_ref(:)    = crwn_area_ref(1:nnpft)
   red_parms%dom_order(:)        = dom_order(1:nnpft)
-  red_parms%height0(:)          = height0(1:nnpft)
-  red_parms%lai_bal0(:)         = lai_bal0(1:nnpft)
-  red_parms%mass0(:)            = mass0(1:nnpft)
-  red_parms%massi(:)            = massi(1:nnpft)
+  red_parms%height_ref(:)       = height_ref(1:nnpft)
+  red_parms%lai_bal_ref(:)      = lai_bal_ref(1:nnpft)
+  red_parms%mass_ref(:)         = mass_ref(1:nnpft)
+  red_parms%mass_seed(:)        = mass_seed(1:nnpft)
+  red_parms%mass_max(:)         = mass_max(1:nnpft)
   red_parms%mclass(:)           = mclass(1:nnpft)
   red_parms%mort_base(:)        = mort_base(1:nnpft) / rsec_per_day / 360.0
   red_parms%phi_a(:)            = phi_a(1:nnpft)
@@ -319,17 +330,33 @@ IF (l_red .AND. l_triffid) THEN
   CALL jules_print('VEG3_SET_PARMS',                                           &
     'Seed mortality estimated from tau_s, tau_g, and f_rs:')
   DO n = 1,nnpft
+    IF (.NOT. ALL(IEEE_IS_FINITE([mass_ref(n), mass_seed(n), mass_max(n),      &
+        crwn_area_ref(n), height_ref(n), lai_bal_ref(n), phi_a(n), phi_h(n),   &
+        phi_l(n), phi_g(n)])) .OR. mass_ref(n) <= 0.0 .OR.                     &
+        mass_seed(n) <= 0.0 .OR. mass_max(n) < mass_seed(n) .OR.               &
+        crwn_area_ref(n) <= 0.0 .OR. height_ref(n) < 0.0 .OR.                  &
+        lai_bal_ref(n) < 0.0 .OR. MIN(phi_a(n), phi_h(n), phi_l(n),            &
+        phi_g(n)) < 0.0 .OR. mclass(n) < 1 .OR. mclass(n) > nmasst) THEN
+      errorstatus = 3
+      WRITE(message_text, '(A,I0,A,10(ES12.4,1X),A,I0,A,I0)')                  &
+        'Invalid RED allometry or mass grid for PFT ', n,                      &
+        ' (mass_ref, mass_seed, mass_max, crwn_area_ref, height_ref, ' //      &
+        'lai_bal_ref, phi_a, phi_h, phi_l, phi_g): ',                          &
+        mass_ref(n), mass_seed(n), mass_max(n), crwn_area_ref(n),              &
+        height_ref(n), lai_bal_ref(n), phi_a(n), phi_h(n), phi_l(n), phi_g(n), &
+        ', mclass=', mclass(n), ', nmasst=', nmasst
+      CALL ereport('VEG3_SET_PARMS', errorstatus, message_text)
+    END IF
     IF (.NOT. ALL(IEEE_IS_FINITE([tau_seed_g(n), tau_seed_h(n),                &
-        f_rs(n), k_cai(n), crwn_area0(n), mass0(n)])) .OR.                     &
+        f_rs(n), k_cai(n)])) .OR.                                              &
         tau_seed_g(n) <= 0.0 .OR. tau_seed_h(n) < 0.0 .OR.                     &
         f_rs(n) <= 0.0 .OR. f_rs(n) > 1.0 .OR.                                 &
-        k_cai(n) <= 0.0 .OR. crwn_area0(n) <= 0.0 .OR. mass0(n) <= 0.0) THEN
+        k_cai(n) <= 0.0) THEN
       errorstatus = 1
-      WRITE(message_text, '(A,I0,A,6(ES12.4,1X))')                             &
+      WRITE(message_text, '(A,I0,A,4(ES12.4,1X))')                             &
         'Invalid RED seed parameters for PFT ', n,                             &
-        ' (tau_seed_g, tau_seed_h, f_rs, k_cai, crwn_area0, mass0): ',         &
-        tau_seed_g(n), tau_seed_h(n), f_rs(n), k_cai(n),                       &
-        crwn_area0(n), mass0(n)
+        ' (tau_seed_g, tau_seed_h, f_rs, k_cai): ',                            &
+        tau_seed_g(n), tau_seed_h(n), f_rs(n), k_cai(n)
       CALL ereport('VEG3_SET_PARMS', errorstatus, message_text)
     END IF
 
@@ -350,7 +377,7 @@ IF (l_red .AND. l_triffid) THEN
       ! for -LOG(1-cover) retains precision at small cover.
       seed_cover_cai = seedling_cover_min + seedling_cover_min**2 / 2.0
       red_parms%seedNumDensity_min(n) = seed_cover_cai /                       &
-        (k_cai(n) * crwn_area0(n))
+        (k_cai(n) * crwn_area_ref(n) * (mass_seed(n) / mass_ref(n))**phi_a(n))
       IF (ANY(n == [c3_crop, c4_crop, c3_pasture, c4_pasture,                  &
                     c3_irrig, c4_irrig])) red_parms%seedNumDensity_min(n) = 0.0
     END IF
@@ -368,7 +395,7 @@ IF (l_red .AND. l_triffid) THEN
         red_parms%seedNumDensity_initial(n)
       CALL ereport('VEG3_SET_PARMS', errorstatus, message_text)
     END IF
-    red_parms%seedC_min(n) = mass0(n) * red_parms%seedNumDensity_min(n)
+    red_parms%seedC_min(n) = mass_seed(n) * red_parms%seedNumDensity_min(n)
 
     ! Cycle through the PFTs
     ! Update mclass_geom_mult for each PFT
@@ -378,12 +405,12 @@ IF (l_red .AND. l_triffid) THEN
     ! classes for a PFT, we can estimate the geometric multiplier required to
     ! get from the minimum to the maximum mass class:
     !
-    ! mass_i = mass0 * mclass_geom_mult^(i-1)
+    ! mass_i = mass_seed * mclass_geom_mult^(i-1)
     !
-    ! mclass_geom_mult = (massi / mass0)^(1/(mclass-1))
+    ! mclass_geom_mult = (mass_max / mass_seed)^(1/(mclass-1))
     IF (red_parms%mclass(n) > 1) THEN
       red_parms%mclass_geom_mult(n) =                                          &
-        (red_parms%massi(n) / red_parms%mass0(n))**                            &
+        (red_parms%mass_max(n) / red_parms%mass_seed(n))**                     &
         (1.0 / REAL(red_parms%mclass(n)-1))
     END IF
 
@@ -475,29 +502,33 @@ IF ( l_red ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for alpha_recrt")
   END IF
-  IF ( ANY( red_parms%crwn_area0(:) < 0 ) ) THEN
+  IF ( ANY( red_parms%crwn_area_ref(:) < 0 ) ) THEN
     error_sum = error_sum + 1
-    CALL jules_print(RoutineName, "No value for crwn_area0")
+    CALL jules_print(RoutineName, "No value for crwn_area_ref")
   END IF
   IF ( ANY( red_parms%dom_order(:) < 0 ) ) THEN
     error_sum = error_sum + 1
     CALL jules_print(RoutineName, "No value for dom_order")
   END IF
-  IF ( ANY( red_parms%height0(:) < 0 ) ) THEN
+  IF ( ANY( red_parms%height_ref(:) < 0 ) ) THEN
     error_sum = error_sum + 1
-    CALL jules_print(RoutineName, "No value for height0")
+    CALL jules_print(RoutineName, "No value for height_ref")
   END IF
-  IF ( ANY( red_parms%lai_bal0(:) < 0 ) ) THEN
+  IF ( ANY( red_parms%lai_bal_ref(:) < 0 ) ) THEN
     error_sum = error_sum + 1
-    CALL jules_print(RoutineName, "No value for lai_bal0")
+    CALL jules_print(RoutineName, "No value for lai_bal_ref")
   END IF
-  IF ( ANY( red_parms%mass0(:) < 0 ) ) THEN
+  IF ( ANY( red_parms%mass_ref(:) < 0 ) ) THEN
     error_sum = error_sum + 1
-    CALL jules_print(RoutineName, "No value for mass0")
+    CALL jules_print(RoutineName, "No value for mass_ref")
   END IF
-  IF ( ANY( red_parms%massi(:) < 0 ) ) THEN
+  IF ( ANY( red_parms%mass_seed(:) < 0 ) ) THEN
     error_sum = error_sum + 1
-    CALL jules_print(RoutineName, "No value for massi")
+    CALL jules_print(RoutineName, "No value for mass_seed")
+  END IF
+  IF ( ANY( red_parms%mass_max(:) < 0 ) ) THEN
+    error_sum = error_sum + 1
+    CALL jules_print(RoutineName, "No value for mass_max")
   END IF
   IF ( ANY( red_parms%mclass(:) < 0 ) ) THEN
     error_sum = error_sum + 1

@@ -712,25 +712,25 @@ CHARACTER(LEN=*), PARAMETER :: RoutineName='VEG3_RED_SET_FIELDS'
 DO k = 1,nmasst
   DO n = 1,nnpft
     IF (k == 1) THEN
-      red_state%mass_cohort(n,k) = red_parms%mass0(n)
-      red_state%ht_mass(n,k) = red_parms%height0(n)
-      red_state%crwn_area_mass(n,k) = red_parms%crwn_area0(n)
-      red_state%g_mass_scale(n,k) = 1.0
-      red_state%lai_bal_mass(n,k) = red_parms%lai_bal0(n)
+      red_state%mass_cohort(n,k) = red_parms%mass_seed(n)
     ELSE IF (k > 1 .AND. k <= red_parms%mclass(n)) THEN
       red_state%mass_cohort(n,k) = red_state%mass_cohort(n,k-1)                &
         * red_parms%mclass_geom_mult(n)
-      red_state%ht_mass(n,k) = red_parms%height0(n)                            &
-        * (red_state%mass_cohort(n,k) / red_parms%mass0(n))** red_parms%phi_h(n)
-      red_state%crwn_area_mass(n,k) = red_parms%crwn_area0(n)                  &
-        * (red_state%mass_cohort(n,k) / red_parms%mass0(n))** red_parms%phi_a(n)
-      red_state%g_mass_scale(n,k) = (red_state%mass_cohort(n,k)                &
-        / red_parms%mass0(n))** red_parms%phi_g(n)
-      red_state%lai_bal_mass(n,k) = red_parms%lai_bal0(n)                      &
-        * (red_state%mass_cohort(n,k) / red_parms%mass0(n))** red_parms%phi_l(n)
     END IF
 
     IF (k <= red_parms%mclass(n)) THEN
+      red_state%ht_mass(n,k) = red_parms%height_ref(n)                         &
+        * (red_state%mass_cohort(n,k) / red_parms%mass_ref(n))                 &
+        ** red_parms%phi_h(n)
+      red_state%crwn_area_mass(n,k) = red_parms%crwn_area_ref(n)               &
+        * (red_state%mass_cohort(n,k) / red_parms%mass_ref(n))                 &
+        ** red_parms%phi_a(n)
+      red_state%g_mass_scale(n,k) = (red_state%mass_cohort(n,k)                &
+        / red_parms%mass_ref(n))** red_parms%phi_g(n)
+      red_state%lai_bal_mass(n,k) = red_parms%lai_bal_ref(n)                   &
+        * (red_state%mass_cohort(n,k) / red_parms%mass_ref(n))                 &
+        ** red_parms%phi_l(n)
+
       ! Individual leaf/fine-root/wood carbon mass within this mass class,
       ! partitioned out of the individual's total mass (mass_cohort). Fine
       ! root mass is assumed equal to leaf mass (as for the PFT-area-mean
@@ -831,10 +831,10 @@ frac_old(:,:) = veg_state%frac(:,1:nnpft)
 IF (PRESENT(frac_before)) frac_old(:,:) = frac_before(:,:)
 DO n = 1,nnpft
   DO l = 1,land_pts
-    vegC_pft_old(l,n) = SUM(                                                &
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
-      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
-      + red_state%seedNumDensity(l,n) * red_parms%mass0(n)
+    vegC_pft_old(l,n) = SUM(                                                   &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                     &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                        &
+      + red_state%seedNumDensity(l,n) * red_parms%mass_seed(n)
   END DO
 END DO
 
@@ -890,10 +890,11 @@ DO n = 1,nnpft
       )
 
     ! Seeds are held as woody carbon of the PFT tile.
-    red_state%seedC(l,n) = red_state%seedNumDensity(l,n) * red_parms%mass0(n)
-    vegC_pft_new = SUM(                                                      &
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                  &
-      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+    red_state%seedC(l,n) = red_state%seedNumDensity(l,n)                       &
+      * red_parms%mass_seed(n)
+    vegC_pft_new = SUM(                                                        &
+      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                     &
+      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                        &
       + red_state%seedC(l,n)
     IF (veg_state%frac(l,n) > 0.0) THEN
       veg_state%vegCpft(l,n) = veg_state%vegCpft(l,n)                          &

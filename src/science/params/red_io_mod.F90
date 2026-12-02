@@ -37,21 +37,28 @@ INTEGER ::                                                                     &
 
 REAL(KIND=real_jlslsm) ::                                                      &
   alpha_recrt(npft_max) = rmdi,                                                &
-  crwn_area0(npft_max) = rmdi,                                                 &
+  crwn_area_ref(npft_max) = rmdi,                                              &
+              ! Crown area at mass_ref. [m2]
   dom_order(npft_max) = rmdi,                                                  &
-  height0(npft_max) = rmdi,                                                    &
-  lai_bal0(npft_max) = rmdi,                                                   &
-  mass0(npft_max) = rmdi,                                                      &
-  massi(npft_max) = rmdi,                                                      &
+  height_ref(npft_max) = rmdi,                                                 &
+              ! Height at mass_ref. [m]
+  lai_bal_ref(npft_max) = rmdi,                                                &
+              ! Balanced leaf area index at mass_ref. [m2 m-2]
+  mass_ref(npft_max) = rmdi,                                                   &
+              ! Allometry reference mass. [kg C]
+  mass_seed(npft_max) = rmdi,                                                  &
+              ! Individual seed/recruit mass and lowest mass class. [kg C]
+  mass_max(npft_max) = rmdi,                                                   &
+              ! Highest mass class. [kg C]
   mort_base(npft_max) = rmdi,                                                  &
   phi_a(npft_max) = rmdi,                                                      &
   phi_g(npft_max) = rmdi,                                                      &
   phi_h(npft_max) = rmdi,                                                      &
   phi_l(npft_max) = rmdi,                                                      &
   tau_seed_g(npft_max) = 0.04,                                                 &
-              ! Mean seed germination time when assimilate is positive.
+              ! Mean seed germination time when PFT NPP is positive.
               ! (360days)
-  tau_seed_h(npft_max) = 0.5,                                                  &
+  tau_seed_h(npft_max) = 0.67,                                                 &
               ! Mean seed hibernation time. (360days)
   f_rs(npft_max) = 0.35,                                                       &
               ! Fraction of seeds surviving to germinate without competition
@@ -70,8 +77,9 @@ REAL(KIND=real_jlslsm) ::                                                      &
 ! Set up a namelist for reading and writing these arrays
 !-----------------------------------------------------------------------
 NAMELIST  / jules_red /                                                        &
-                      alpha_recrt, crwn_area0, dom_order,  height0, lai_bal0,  &
-                      mass0, massi, mclass, mort_base, phi_a, phi_g, phi_h,    &
+                      alpha_recrt, crwn_area_ref, dom_order, height_ref,       &
+                      lai_bal_ref, mass_ref, mass_seed, mass_max, mclass,      &
+                      mort_base, phi_a, phi_g, phi_h,                          &
                       phi_l, k_cai, nmasst, tau_seed_g, tau_seed_h, f_rs,      &
                       seedNumDensity_min, seedNumDensity_initial
 
@@ -88,17 +96,19 @@ CALL jules_print('red_io',                                                     &
 
 WRITE(lineBuffer,*)' alpha_recrt = ',alpha_recrt
 CALL jules_print('red_io',lineBuffer)
-WRITE(lineBuffer,*)' crwn_area0 = ',crwn_area0
+WRITE(lineBuffer,*)' crwn_area_ref = ',crwn_area_ref
 CALL jules_print('red_io',lineBuffer)
 WRITE(lineBuffer,*)' dom_order = ',dom_order
 CALL jules_print('red_io',lineBuffer)
-WRITE(lineBuffer,*)' height0 = ',height0
+WRITE(lineBuffer,*)' height_ref = ',height_ref
 CALL jules_print('red_io',lineBuffer)
-WRITE(lineBuffer,*)' lai_bal0 = ',lai_bal0
+WRITE(lineBuffer,*)' lai_bal_ref = ',lai_bal_ref
 CALL jules_print('red_io',lineBuffer)
-WRITE(lineBuffer,*)' mass0 = ',mass0
+WRITE(lineBuffer,*)' mass_ref = ',mass_ref
 CALL jules_print('red_io',lineBuffer)
-WRITE(lineBuffer,*)' massi = ',massi
+WRITE(lineBuffer,*)' mass_seed = ',mass_seed
+CALL jules_print('red_io',lineBuffer)
+WRITE(lineBuffer,*)' mass_max = ',mass_max
 CALL jules_print('red_io',lineBuffer)
 WRITE(lineBuffer,*)' mclass = ',mclass
 CALL jules_print('red_io',lineBuffer)
@@ -165,7 +175,7 @@ CHARACTER(LEN=errormessagelength) :: iomessage
 ! set number of each type of variable in my_namelist type
 INTEGER, PARAMETER :: no_of_types = 2
 INTEGER, PARAMETER :: n_int = 2 * npft_max + 1
-INTEGER, PARAMETER :: n_real = 17 * npft_max
+INTEGER, PARAMETER :: n_real = 18 * npft_max
 
 TYPE :: my_namelist
   SEQUENCE
@@ -173,11 +183,12 @@ TYPE :: my_namelist
   INTEGER :: dom_order(npft_max)
   INTEGER :: nmasst
   REAL(KIND=real_jlslsm) :: alpha_recrt(npft_max)
-  REAL(KIND=real_jlslsm) :: crwn_area0(npft_max)
-  REAL(KIND=real_jlslsm) :: height0(npft_max)
-  REAL(KIND=real_jlslsm) :: lai_bal0(npft_max)
-  REAL(KIND=real_jlslsm) :: mass0(npft_max)
-  REAL(KIND=real_jlslsm) :: massi(npft_max)
+  REAL(KIND=real_jlslsm) :: crwn_area_ref(npft_max)
+  REAL(KIND=real_jlslsm) :: height_ref(npft_max)
+  REAL(KIND=real_jlslsm) :: lai_bal_ref(npft_max)
+  REAL(KIND=real_jlslsm) :: mass_ref(npft_max)
+  REAL(KIND=real_jlslsm) :: mass_seed(npft_max)
+  REAL(KIND=real_jlslsm) :: mass_max(npft_max)
   REAL(KIND=real_jlslsm) :: mort_base(npft_max)
   REAL(KIND=real_jlslsm) :: phi_a(npft_max)
   REAL(KIND=real_jlslsm) :: phi_g(npft_max)
@@ -208,12 +219,13 @@ IF (mype == 0) THEN
 
   my_nml % mclass      = mclass
   my_nml % alpha_recrt = alpha_recrt
-  my_nml % crwn_area0  = crwn_area0
+  my_nml % crwn_area_ref  = crwn_area_ref
   my_nml % dom_order   = dom_order
-  my_nml % height0     = height0
-  my_nml % lai_bal0    = lai_bal0
-  my_nml % mass0       = mass0
-  my_nml % massi       = massi
+  my_nml % height_ref     = height_ref
+  my_nml % lai_bal_ref    = lai_bal_ref
+  my_nml % mass_ref       = mass_ref
+  my_nml % mass_seed      = mass_seed
+  my_nml % mass_max       = mass_max
   my_nml % mort_base   = mort_base
   my_nml % phi_a       = phi_a
   my_nml % phi_g       = phi_g
@@ -235,12 +247,13 @@ IF (mype /= 0) THEN
 
   mclass      = my_nml % mclass
   alpha_recrt = my_nml % alpha_recrt
-  crwn_area0  = my_nml % crwn_area0
+  crwn_area_ref  = my_nml % crwn_area_ref
   dom_order   = my_nml % dom_order
-  height0     = my_nml % height0
-  lai_bal0    = my_nml % lai_bal0
-  mass0       = my_nml % mass0
-  massi       = my_nml % massi
+  height_ref     = my_nml % height_ref
+  lai_bal_ref    = my_nml % lai_bal_ref
+  mass_ref       = my_nml % mass_ref
+  mass_seed      = my_nml % mass_seed
+  mass_max       = my_nml % mass_max
   mort_base   = my_nml % mort_base
   phi_a       = my_nml % phi_a
   phi_g       = my_nml % phi_g

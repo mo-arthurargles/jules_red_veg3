@@ -139,7 +139,7 @@ DO l = 1,land_pts
     ELSE
       ! Potential seedling growth gates germination without creating NPP.
       red_state%npp_mass(l,n,1) = npp_dr(l,n) * red_parms%k_cai(n)             &
-                                   * red_parms%crwn_area0(n)
+                                   * red_state%crwn_area_mass(n,1)
     END IF
 
     ! Total gridbox growth (P_a), split into recruitment (P_s) and
