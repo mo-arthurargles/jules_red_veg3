@@ -703,17 +703,33 @@ INTEGER, INTENT(IN) :: nnpft, nmasst
 
 INTEGER :: n,k
 INTEGER :: errorstatus
+REAL :: leaf_frac_small(nnpft)
+              ! Leaf carbon fraction of total plant mass at mass_small; fine
+              ! root uses the same fraction. [kg C kg C-1]
 CHARACTER(LEN=100) :: message_text
 CHARACTER(LEN=*), PARAMETER :: RoutineName='VEG3_RED_SET_FIELDS'
 
 !End of header
+
+! Leaf/fine-root/wood ratios below mass_small are held at their mass_small
+! values, so wood stays non-negative where leaf and crown allometries
+! (phi_l + phi_a < 1) would otherwise exceed the plant mass.
+DO n = 1,nnpft
+  leaf_frac_small(n) = cmass * lma(n) * red_parms%lai_bal_ref(n)               &
+    * red_parms%crwn_area_ref(n)                                               &
+    * (red_parms%mass_small(n) / red_parms%mass_ref(n))                        &
+    ** (red_parms%phi_l(n) + red_parms%phi_a(n)) / red_parms%mass_small(n)
+END DO
 
 ! Setup Allometry
 DO k = 1,nmasst
   DO n = 1,nnpft
     IF (k == 1) THEN
       red_state%mass_cohort(n,k) = red_parms%mass_seed(n)
-    ELSE IF (k > 1 .AND. k <= red_parms%mclass(n)) THEN
+    ELSE IF (k <= red_parms%mclass_below_small(n) + 1) THEN
+      red_state%mass_cohort(n,k) = red_state%mass_cohort(n,k-1)                &
+        * red_parms%mclass_geom_mult_small(n)
+    ELSE IF (k <= red_parms%mclass(n)) THEN
       red_state%mass_cohort(n,k) = red_state%mass_cohort(n,k-1)                &
         * red_parms%mclass_geom_mult(n)
     END IF
@@ -734,9 +750,16 @@ DO k = 1,nmasst
       ! Individual leaf/fine-root/wood carbon mass within this mass class,
       ! partitioned out of the individual's total mass (mass_cohort). Fine
       ! root mass is assumed equal to leaf mass (as for the PFT-area-mean
-      ! leafC/rootC previously calculated directly from lai_bal).
-      red_state%leaf_mass(n,k) = cmass * lma(n) * red_state%lai_bal_mass(n,k)  &
-        * red_state%crwn_area_mass(n,k)
+      ! leafC/rootC previously calculated directly from lai_bal). Below
+      ! mass_small the partition uses the mass_small ratios, so leaf mass
+      ! departs from lma * lai_bal_mass * crwn_area_mass there.
+      IF (k <= red_parms%mclass_below_small(n)) THEN
+        red_state%leaf_mass(n,k) = leaf_frac_small(n)                          &
+          * red_state%mass_cohort(n,k)
+      ELSE
+        red_state%leaf_mass(n,k) = cmass * lma(n)                              &
+          * red_state%lai_bal_mass(n,k) * red_state%crwn_area_mass(n,k)
+      END IF
       red_state%froot_mass(n,k) = red_state%leaf_mass(n,k)
       red_state%wood_mass(n,k) = red_state%mass_cohort(n,k)                    &
         - red_state%leaf_mass(n,k) - red_state%froot_mass(n,k)
@@ -784,7 +807,7 @@ RETURN
 END SUBROUTINE veg3_field_init
 !-----------------------------------------------------------------------------
 
-SUBROUTINE red_veg3_couple(ainfo, frac_before)
+SUBROUTINE red_veg3_couple(ainfo, frac_before, vegC_pft_before)
 !-----------------------------------------------------------------------------
 ! Main coupling routine to aggregate between mass tiles to pft properties
 ! provides diagnostics and the main coupling fields back to JULES
@@ -805,6 +828,9 @@ IMPLICIT NONE
 TYPE(ainfo_type),INTENT(IN OUT) :: ainfo
 REAL, INTENT(IN), OPTIONAL :: frac_before(land_pts,nnpft)
         ! PFT fractions saved before dynamics; absent at initialisation.
+REAL, INTENT(IN), OPTIONAL :: vegC_pft_before(land_pts,nnpft)
+        ! Whole-PFT carbon per gridbox area before dynamics; absent at
+        ! initialisation. (kg C m-2)
 
 !Local
 INTEGER :: l,n  ! Index variables.
@@ -829,14 +855,18 @@ REAL :: npp_pft_gb
 
 frac_old(:,:) = veg_state%frac(:,1:nnpft)
 IF (PRESENT(frac_before)) frac_old(:,:) = frac_before(:,:)
-DO n = 1,nnpft
-  DO l = 1,land_pts
-    vegC_pft_old(l,n) = SUM(                                                   &
-      red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                     &
-      * red_state%mass_cohort(n,1:red_parms%mclass(n)))                        &
-      + red_state%seedNumDensity(l,n) * red_parms%mass_seed(n)
+IF (PRESENT(vegC_pft_before)) THEN
+  vegC_pft_old(:,:) = vegC_pft_before(:,:)
+ELSE
+  DO n = 1,nnpft
+    DO l = 1,land_pts
+      vegC_pft_old(l,n) = SUM(                                                 &
+        red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                   &
+        * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+        + red_state%seedNumDensity(l,n) * red_parms%mass_seed(n)
+    END DO
   END DO
-END DO
+END IF
 
 veg_state%vegCpft(:,:)  = 0.0
 veg_state%lai_bal(:,:)  = 0.0

@@ -231,6 +231,8 @@ g_leaf_dr(land_pts,nnpft),                                                     &
     ! vegetation dynamics (s-1).
 frac_before(land_pts,nnpft),                                                   &
     ! Top-down fractions before dynamics changes the canopy.
+vegC_pft_before(land_pts,nnpft),                                               &
+    ! Whole-PFT carbon per gridbox area before population dynamics (kg C m-2).
 mort_add(land_pts,nnpft,nmasst)
     ! mortality above baseline (/m2)
 
@@ -328,6 +330,15 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
   CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
     red_state)
 
+  DO n = 1,nnpft
+    DO l = 1,land_pts
+      vegC_pft_before(l,n) = SUM(                                              &
+        red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                   &
+        * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+        + red_state%seedNumDensity(l,n) * red_parms%mass_seed(n)
+    END DO
+  END DO
+
   CALL veg3_red_dynamic(                                                       &
                   !IN control vars
                   veg3_ctrl%dt_red,veg_index_pts,veg_index,veg3_ctrl,land_pts, &
@@ -340,7 +351,7 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
                   )
 
   !Update Vegetation State
-  CALL red_veg3_couple(ainfo,frac_before)
+  CALL red_veg3_couple(ainfo,frac_before,vegC_pft_before)
 
   !Partition Density Dependent Litter
 
