@@ -29,6 +29,25 @@ products and roots enter litter.
 This namelist is used to read PFT parameters that are only needed by the Robust
 Ecosystem Demography (RED). Values are not used if RED is not selected.
 
+Allometric quantities follow ``x(m) = x_ref * (m / mass_ref)**phi_x``.
+The reference mass is independent of the seed mass. Mass classes are
+spaced geometrically in two segments: :nml:mem:`mclass_below_small` classes
+from ``mass_seed`` up to ``mass_small``, then the remaining classes from
+``mass_small`` to ``mass_max``. By default ``mass_small = mass_seed`` and
+``mclass_below_small = 0``, giving a single geometric series from
+``mass_seed`` to ``mass_max``; a PFT with one class uses ``mass_seed`` only.
+Below ``mass_small`` the leaf, fine-root and woody fractions of plant mass
+are held at their values at ``mass_small``; height, crown area, balanced LAI
+and growth scaling keep their power laws. Initialisation rejects negative
+woody carbon at any active mass class after subtracting leaf and fine-root
+carbon from total plant mass.
+
+Existing inputs must rename ``mass0`` to ``mass_ref``, ``massi`` to
+``mass_max``, ``crwn_area0`` to ``crwn_area_ref``, ``height0`` to
+``height_ref``, and ``lai_bal0`` to ``lai_bal_ref``. Set the new
+``mass_seed`` to the previous ``mass0`` value to preserve the original
+mass grid and allometry. Replace ``tau_seed_h`` with ``tau_seed_l``.
+
 .. note:: Where a quantity is said to have units of "/360days", this means that
    it is an amount per 360 days.
 
@@ -45,12 +64,13 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
    The fraction of PFT carbon assimilate devoted to reproduction.
 
 
-.. nml:member:: crwn_area0
+.. nml:member:: crwn_area_ref
 
    :type: real(npft)
    :default: None
 
-   The lowest PFT crown area, value corresponds to the mass0 class (m\ :sup:`2`).
+   PFT reference crown area at :nml:mem:`mass_ref` (m\ :sup:`2`).
+   Must be positive.
 
 
 .. nml:member:: dom_order
@@ -63,37 +83,64 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
    1 (grass).
 
 
-.. nml:member:: height0
+.. nml:member:: height_ref
 
    :type: real(npft)
    :default: None
 
-   The lowest PFT height, value corresponds to the mass0 class (m).
+   PFT reference height at :nml:mem:`mass_ref` (m). Must not be negative.
 
 
-.. nml:member:: lai_bal0
-
-   :type: real(npft)
-   :default: None
-
-   The lowest PFT balanced LAI, which corresponds to the mass0 class
-   (m\ :sup:`2`/m\ :sup:`2`).
-
-
-.. nml:member:: mass0
+.. nml:member:: lai_bal_ref
 
    :type: real(npft)
    :default: None
 
-   The lowest PFT mass class (kg C).
+   PFT reference balanced LAI at :nml:mem:`mass_ref`
+   (m\ :sup:`2`/m\ :sup:`2`). Must not be negative.
 
 
-.. nml:member:: massi
+.. nml:member:: mass_ref
 
    :type: real(npft)
    :default: None
 
-   The highest PFT mass class (kg C).
+   PFT reference individual carbon mass for allometry (kg C). Must be
+   positive; need not coincide with a mass class.
+
+
+.. nml:member:: mass_seed
+
+   :type: real(npft)
+   :default: None
+
+   PFT-specific individual seed/recruit carbon mass (kg C), also the lowest
+   RED/veg3 mass class. Used to convert seed number density to seed carbon
+   and reproductive carbon to seed number. Must be positive.
+
+
+.. nml:member:: mass_small
+
+   :type: real(npft)
+   :default: :nml:mem:`mass_seed`
+
+   PFT seedling mass class (kg C) at which normal geometric spacing between
+   mass classes, and the physical scaling and allometric laws for the
+   leaf, fine-root and woody partition, apply. Classes between
+   :nml:mem:`mass_seed` and ``mass_small`` hold the leaf, fine-root and
+   woody fractions of plant mass at their ``mass_small`` values, so leaf
+   carbon there is not exactly consistent with ``lma`` and balanced LAI.
+   Must satisfy ``mass_seed < mass_small <= mass_ref`` (and
+   ``mass_small <= mass_max``) when :nml:mem:`mclass_below_small` is
+   positive, and equal :nml:mem:`mass_seed` when it is zero.
+
+
+.. nml:member:: mass_max
+
+   :type: real(npft)
+   :default: None
+
+   The highest PFT mass class (kg C). Must be at least :nml:mem:`mass_small`.
 
 
 .. nml:member:: mclass
@@ -102,6 +149,25 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
    :default: None
 
    Number of mass classes for each PFT.
+
+
+.. nml:member:: mclass_below_small
+
+   :type: integer(npft)
+   :default: 0
+
+   Number of PFT mass classes between the seed mass (:nml:mem:`mass_seed`)
+   and the small mass (:nml:mem:`mass_small`), counting ``mass_seed`` and
+   excluding ``mass_small``. Seeds can be many orders of magnitude lighter
+   than established plants (grams versus kilograms), so mass classes are
+   distributed geometrically, and separately, below and above
+   ``mass_small``. This avoids over-representing very small trees.
+   The remaining ``mclass - mclass_below_small`` classes run from
+   ``mass_small`` to :nml:mem:`mass_max`. Must satisfy
+   ``0 <= mclass_below_small <= mclass - 1`` (so it cannot exceed
+   :nml:mem:`mclass` or :nml:mem:`nmasst`). A warning is raised if it
+   exceeds ``mclass - mclass_below_small``: relative growth scales as
+   ``mass**(phi_g - 1)``, so it is largest in the smallest classes.
 
 
 .. nml:member:: mort_base
@@ -164,16 +230,17 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
    :default: 0.04
 
    Mean germination time (360 days) of seeds in the RED seed pool when the
-   assimilate available to the smallest mass class is positive. Must be
-   positive.
+   PFT NPP driving vegetation dynamics is positive, before subtracting
+   litterfall and reproductive allocation. Germination is also reduced by
+   competition from established plants. Must be positive.
 
 
-.. nml:member:: tau_seed_h
+.. nml:member:: tau_seed_l
 
    :type: real(npft)
-   :default: 0.5
+   :default: 0.67
 
-   Mean hibernation time (360 days) of seeds in the RED seed pool. Must not be
+   Mean longevity (360 days) of seeds in the RED seed pool. Must not be
    negative.
 
 
@@ -190,7 +257,7 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
 
    .. math::
 
-      m_{seed,base} = \frac{1 - f_{rs}}{f_{rs}} \, \frac{1}{\tau_{seed,g} + \tau_{seed,h}}
+      m_{seed,base} = \frac{1 - f_{rs}}{f_{rs}} \, \frac{1}{\tau_{seed,g} + \tau_{seed,l}}
 
    (/360 days) and is printed at initialisation as ``mort_seed_base``.
 
@@ -203,11 +270,12 @@ Ecosystem Demography (RED). Values are not used if RED is not selected.
    Minimum gridbox seed number density (m\ :sup:`-2`). The seed pool is reset
    to this value only when it falls below it; this is a safeguard and is not
    diagnosed as a flux. The corresponding minimum seed carbon is
-   :nml:mem:`mass0` multiplied by this value.
+   :nml:mem:`mass_seed` multiplied by this value.
 
    If omitted, natural PFTs use the density that, if all seeds were
    seedlings, would cover a fraction 10\ :sup:`-6` of the gridbox. Crop,
-   pasture and irrigated crop PFTs default to zero.
+   pasture and irrigated crop PFTs default to zero. The seedling crown area
+   is evaluated at :nml:mem:`mass_seed`, not :nml:mem:`mass_ref`.
 
 
 .. nml:member:: seedNumDensity_initial

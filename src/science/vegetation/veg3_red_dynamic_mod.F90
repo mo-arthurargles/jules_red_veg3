@@ -109,7 +109,7 @@ DO i = 1,veg_index_pts
   l = veg_index(i)
   DO n = 1,nnpft
     germination = 0.0
-    IF (red_state%g_mass(l,n,1) > 0.0)                                         &
+    IF (veg_state%npp_dr_out(l,n) > 0.0)                                       &
       germination = red_parms%germ_seed(n) * (1.0 - frac_shade(l,n))
     IF (l_landuse .AND. ((n == c3_crop .OR. n == c4_crop) .AND.                &
                          veg_state%frac_agr(l) > 0.0))                         &
@@ -117,7 +117,7 @@ DO i = 1,veg_index_pts
     IF (l_landuse .AND. ((n == c3_pasture .OR. n == c4_pasture) .AND.          &
                          veg_state%frac_pas(l) > 0.0))                         &
       germination = red_parms%germ_seed(n)
-    CALL update_seed_pool(dt_red, red_parms%mass0(n),                          &
+    CALL update_seed_pool(dt_red, red_parms%mass_seed(n),                      &
       red_parms%seedC_min(n), red_state%P_s(l,n), germination,                 &
       red_state%mort_seed(l,n),                                                &
       red_state%seedNumDensity(l,n), red_state%seedC_out(l,n),                 &
@@ -359,7 +359,7 @@ mort_litC = P_s + SUM(growth_up) - SUM(growth_down) - carbon_stored
 
 END SUBROUTINE update_pft_size_structure
 !-----------------------------------------------------------------------------
-SUBROUTINE update_seed_pool(dt_red, mass0, seedC_min, P_s, germination,        &
+SUBROUTINE update_seed_pool(dt_red, mass_seed, seedC_min, P_s, germination,    &
                             mort_seed, seedNumDensity, seedC_out, seedC_loss,  &
                             seedC_floor)
 
@@ -377,7 +377,7 @@ IMPLICIT NONE
 
 REAL, INTENT(IN) :: dt_red
               !  Dynamic vegetation time-step. [s]
-REAL, INTENT(IN) :: mass0
+REAL, INTENT(IN) :: mass_seed
               !  Mass of an individual seed or recruit. [kg C]
 REAL, INTENT(IN) :: seedC_min
               !  Minimum gridbox seed carbon density. [kg C m-2]
@@ -418,12 +418,12 @@ IF (outflow * dt_red > seedNumDensity) THEN
 END IF
 
 seedNumDensity = seedNumDensity                                                &
-                 + (P_s / mass0 - flux_germ - flux_mort) * dt_red
-seedC_floor = MAX(0.0, seedC_min - mass0 * seedNumDensity) / dt_red
-seedNumDensity = MAX(seedC_min / mass0, seedNumDensity)
+                 + (P_s / mass_seed - flux_germ - flux_mort) * dt_red
+seedC_floor = MAX(0.0, seedC_min - mass_seed * seedNumDensity) / dt_red
+seedNumDensity = MAX(seedC_min / mass_seed, seedNumDensity)
 
-seedC_out  = flux_germ * mass0
-seedC_loss = flux_mort * mass0
+seedC_out  = flux_germ * mass_seed
+seedC_loss = flux_mort * mass_seed
 
 END SUBROUTINE update_seed_pool
 !-----------------------------------------------------------------------------

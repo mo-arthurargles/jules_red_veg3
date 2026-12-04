@@ -281,7 +281,7 @@ area_per_seed = germ_fraction * state%crwn_area_mass(pft,1)
 IF (area_per_seed <= 0.0) RETURN
 state%seedNumDensity(point,pft) = state%seedNumDensity(point,pft)              &
   + area / area_per_seed
-carbon_rate = area / area_per_seed * parms%mass0(pft) / timestep
+carbon_rate = area / area_per_seed * parms%mass_seed(pft) / timestep
 END SUBROUTINE add_seed
 
 END SUBROUTINE veg3_sow_luc

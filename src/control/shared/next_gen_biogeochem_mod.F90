@@ -234,6 +234,8 @@ g_leaf_dr(land_pts,nnpft),                                                     &
     ! vegetation dynamics (s-1).
 frac_before(land_pts,nnpft),                                                   &
     ! Top-down fractions before dynamics changes the canopy.
+vegC_pft_before(land_pts,nnpft),                                               &
+    ! Whole-PFT carbon per gridbox area before sowing and dynamics. [kg C m-2]
 mort_add(land_pts,nnpft,nmasst)
     ! mortality above baseline (/m2)
 
@@ -338,6 +340,16 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
   CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
     red_state)
 
+  ! Sowing is accounted for separately as a carbon input in red_veg3_couple.
+  DO n = 1,nnpft
+    DO l = 1,land_pts
+      vegC_pft_before(l,n) = SUM(                                              &
+        red_state%plantNumDensity(l,n,1:red_parms%mclass(n))                   &
+        * red_state%mass_cohort(n,1:red_parms%mclass(n)))                      &
+        + red_state%seedNumDensity(l,n) * red_parms%mass_seed(n)
+    END DO
+  END DO
+
   IF (l_landuse) CALL veg3_sow_luc(veg3_ctrl%dt_red,land_pts,veg_index_pts,    &
     veg_index,nnpft,red_parms,veg_state,red_state)
 
@@ -353,8 +365,9 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
                   )
 
   !Update Vegetation State
-  CALL red_veg3_couple(ainfo,frac_before,red_state%luc_sow_c,                  &
-                       red_state%luc_c_ag)
+  CALL red_veg3_couple(ainfo, frac_before=frac_before,                         &
+    vegC_pft_before=vegC_pft_before, luc_sow_c=red_state%luc_sow_c,            &
+    luc_c_ag=red_state%luc_c_ag)
 
   IF (l_landuse) THEN
     veg_state%wp_fast_in(:) = 0.0
