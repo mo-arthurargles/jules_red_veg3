@@ -70,7 +70,8 @@ TYPE :: red_parm_type
               ! Individual seed/recruit mass and lowest mass class. [kg C]
     mass_small(:),                                                             &
               ! Mass class at and above which geometric spacing to mass_max
-              ! and the allometric leaf/root/wood partition apply. [kg C]
+              ! applies; below it, pool fractions are held at their
+              ! mass_small values. [kg C]
     mass_max(:),                                                               &
               ! Highest mass class. [kg C]
     mort_base(:),                                                              &
