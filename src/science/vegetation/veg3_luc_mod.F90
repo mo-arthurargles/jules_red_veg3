@@ -21,7 +21,6 @@ USE ereport_mod, ONLY: ereport
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: veg3_mort_luc_net
-REAL, PARAMETER :: tolerance_factor = 32.0 ! Round-off safety factor [1]
 INTEGER(KIND=jpim), PARAMETER :: zhook_in = 0 ! DrHook entry
 INTEGER(KIND=jpim), PARAMETER :: zhook_out = 1 ! DrHook exit
 CHARACTER(LEN=*), PARAMETER :: ModuleName='VEG3_LUC_MOD' ! DrHook module
@@ -39,7 +38,8 @@ USE veg3_parm_mod, ONLY: red_parm_type
 USE veg3_field_mod, ONLY: veg_state_type, red_state_type
 USE veg3_red_dynamic_mod, ONLY: veg3_red_competition_shade,                    &
   veg3_red_predict_cai, veg3_germination_rate
-USE veg3_area_based_disturbance_mod, ONLY: veg3_cover_response
+USE veg3_area_based_disturbance_mod, ONLY: veg3_cover_response,                &
+  veg3_diagnose_group_mortality
 USE jules_surface_types_mod, ONLY: c3_crop, c4_crop, c3_pasture, c4_pasture,   &
   soil
 USE jules_vegetation_mod, ONLY: l_landuse
@@ -114,7 +114,8 @@ IF (l_landuse) THEN
           * red_state%CAI_mass(l,n,k)
       END DO response_classes
     END DO response_pfts
-    CALL diagnose_groups(dt_red,l,group,loss,jacobian,baseline,mortality)
+    CALL veg3_diagnose_group_mortality(dt_red,l,'LUC',group,loss,jacobian,     &
+      baseline,mortality)
     disturbed_pfts: DO n = 1, nnpft
       mort_luc(l,n,1:red_parms%mclass(n)) = mortality(n)
       red_state%mort_seed_dstrb(l,n) = mortality(n)
@@ -142,91 +143,6 @@ IF (l_landuse) THEN
 END IF
 IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_out, zhook_handle)
 END SUBROUTINE veg3_mort_luc_net
-
-SUBROUTINE diagnose_groups(dt, point, group, loss, response, baseline, rate)
-! Description:
-!   Accounts for cover unmasked in other groups by each group's clearance.
-! Method:
-!   Iterate the capped linear diagnoses to a fixed point; report residual
-!   target errors and a failure to converge rather than hiding unmet losses.
-USE veg3_area_based_disturbance_mod, ONLY: veg3_area_based_disturbance
-IMPLICIT NONE
-INTEGER, INTENT(IN) :: point ! Land point index
-INTEGER, INTENT(IN) :: group(:) ! Crop, pasture or natural group per PFT
-
-REAL, INTENT(IN) :: dt ! Dynamics timestep [s]
-REAL, INTENT(IN) :: loss(3) ! Target group cover losses [1]
-REAL, INTENT(IN) :: response(:,:) ! PFT mortality response J [1]
-REAL, INTENT(IN) :: baseline(:) ! No-LUC cover increment [1]
-
-REAL, INTENT(OUT) :: rate(SIZE(group)) ! LUC PFT mortality [s-1]
-
-INTEGER :: iteration ! Fixed-point iteration index
-INTEGER :: g ! Disturbed group index
-INTEGER :: errorstatus ! Error reporting status
-INTEGER :: io_status ! Internal message formatting status
-INTEGER :: priority(SIZE(group)) ! Selected group priority per PFT
-INTEGER, PARAMETER :: max_iterations = 64 ! Fixed-point iteration limit
-
-REAL :: old(SIZE(group)) ! Previous iteration mortality rates [s-1]
-REAL :: other(SIZE(group)) ! Other-group mortality rates [s-1]
-REAL :: proposed(SIZE(group)) ! Diagnosed group mortality rates [s-1]
-REAL :: increment(SIZE(group)) ! Predicted PFT cover increments [1]
-REAL :: shortfall ! Unmet group cover loss [1]
-REAL :: mismatch ! Group target residual [1]
-REAL :: tol ! Cover convergence tolerance [1]
-REAL(KIND=jprb) :: zhook_handle ! DrHook handle
-
-CHARACTER(LEN=180) :: message ! Warning context
-CHARACTER(LEN=180) :: io_message ! Message formatting error
-CHARACTER(LEN=*), PARAMETER :: RoutineName='DIAGNOSE_GROUPS' ! DrHook routine
-
-IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_in, zhook_handle)
-rate = 0.0
-tol = tolerance_factor * EPSILON(1.0)
-coupled_iterations: DO iteration = 1, max_iterations
-  old = rate
-  clearance_groups: DO g = 1, 3
-    IF (loss(g) <= 0.0) CYCLE
-    priority = 0
-    WHERE (group == g) priority = 1
-    other = rate
-    WHERE (group == g) other = 0.0
-    increment = baseline - dt * MATMUL(response,other)
-    CALL veg3_area_based_disturbance(dt,loss(g),response,increment,priority,   &
-      SPREAD(1.0,1,SIZE(group)),proposed,shortfall)
-    WHERE (group == g) rate = proposed
-  END DO clearance_groups
-  IF (MAXVAL(ABS(rate - old)) * dt <= tol) EXIT coupled_iterations
-END DO coupled_iterations
-IF (iteration > max_iterations) THEN
-  WRITE(message,'(A,I0)',IOSTAT=io_status,IOMSG=io_message)                    &
-    'Coupled LUC diagnosis did not converge at point=',                        &
-    point
-  IF (io_status /= 0) THEN
-    errorstatus = 1
-    CALL ereport(RoutineName,errorstatus,io_message)
-  END IF
-  errorstatus = -1
-  CALL ereport(RoutineName,errorstatus,message)
-END IF
-increment = baseline - dt * MATMUL(response,rate)
-DO g = 1, 3
-  IF (loss(g) <= 0.0) CYCLE
-  mismatch = loss(g) + SUM(increment,mask=group == g)
-  IF (ABS(mismatch) <= tol) CYCLE
-  WRITE(message,'(A,I0,A,I0,A,ES14.6)',IOSTAT=io_status,IOMSG=io_message)      &
-    'LUC linear clearance shortfall (negative is excess) at point=',           &
-    point, ', group=', g, ', area=', mismatch
-  IF (io_status /= 0) THEN
-    errorstatus = 1
-    CALL ereport(RoutineName,errorstatus,io_message)
-  END IF
-  errorstatus = -1
-  CALL ereport(RoutineName,errorstatus,message)
-END DO
-IF (lhook) CALL dr_hook(ModuleName//':'//RoutineName, zhook_out, zhook_handle)
-END SUBROUTINE diagnose_groups
 
 SUBROUTINE report_limiter(point, pft, cohort)
 ! Description:

@@ -182,9 +182,10 @@ USE ancil_info,      ONLY: ainfo_type
 USE veg3_red_dynamic_mod,              ONLY: veg3_red_dynamic
 USE veg3_red_assimilate_parition_mod,  ONLY: veg3_red_assimilate_partition
 USE veg3_mortality_partition_mod,      ONLY: veg3_mortality_partition
+USE veg3_fire_mod,                     ONLY: veg3_mort_fire
 USE veg3_luc_mod,                      ONLY: veg3_mort_luc_net
 USE veg3_sow_lu_mod,                   ONLY: veg3_sow_luc
-USE jules_vegetation_mod,              ONLY: l_landuse
+USE jules_vegetation_mod,              ONLY: l_landuse, l_inferno, l_trif_fire
 USE woodprod_mod,                      ONLY: woodprod
 
 !Access some parameters direct from module
@@ -331,19 +332,25 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   ! Estimate total mortality (baseline + disturbance + starvation) ahead of
   ! dynamics
+  ! Fire is diagnosed after LUC so its no-fire trajectory includes LUC.
   red_state%mort_luc = 0.0
   red_state%mort_seed_dstrb = 0.0
+  red_state%mort_fire = 0.0
+  CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
+    red_state)
   IF (l_landuse) THEN
-    CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,    &
-      red_state)
     CALL veg3_mort_luc_net(veg3_ctrl%dt_red,veg_index_pts,veg_index,land_pts,  &
       red_parms,veg_state,red_state,mort_add)
     red_state%mort_luc(:,:,:) = mort_add(:,:,:)
-  ELSE
-    red_state%mort_luc(:,:,:) = 0.0
+    CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,    &
+      red_state)
   END IF
-  CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,      &
-    red_state)
+  IF (l_inferno .AND. l_trif_fire) THEN
+    CALL veg3_mort_fire(veg3_ctrl%dt_red,veg_index_pts,veg_index,land_pts,     &
+      red_parms,veg_state,red_state)
+    CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,    &
+      red_state)
+  END IF
 
   ! Sowing is accounted for separately as a carbon input in red_veg3_couple.
   DO n = 1,nnpft

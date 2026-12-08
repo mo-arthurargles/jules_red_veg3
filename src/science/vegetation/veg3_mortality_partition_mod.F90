@@ -38,8 +38,8 @@ SUBROUTINE veg3_mortality_partition(                                           &
 
 ! Aggregates mortality sources into the total mortality rate (mort) across
 ! each PFT's mass classes, ahead of veg3_red_dynamic:
-! mort = mort_base + mort_dstrb, where mort_dstrb = mort_add + mort_starv and
-! mort_starv is the carbon-starvation rate from veg3_red_assimilate_partition.
+! mort = mort_base + mort_dstrb, with mort_dstrb including mort_add, fire and
+! the carbon-starvation rate from veg3_red_assimilate_partition.
 ! The seed pool mortality is mort_seed = mort_seed_base + mort_seed_dstrb.
 
 !Only get the data structures - the data comes through the calling tree
@@ -82,7 +82,7 @@ DO l = 1,land_pts
     mclass = red_parms%mclass(n)
 
     red_state%mort_dstrb(l,n,1:mclass) = mort_add(l,n,1:mclass)                &
-      + red_state%mort_starv(l,n,1:mclass)
+      + red_state%mort_starv(l,n,1:mclass) + red_state%mort_fire(l,n)
     red_state%mort(l,n,1:mclass) = red_parms%mort_base(n)                      &
       + red_state%mort_dstrb(l,n,1:mclass)
     red_state%mort_seed(l,n) = red_parms%mort_seed_base(n)                     &

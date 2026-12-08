@@ -6,6 +6,34 @@ parameters relevant to the Robust Ecosystem Demography submodel
 `(RED version 1.0) <https://gmd.copernicus.org/articles/13/4067/2020/>`_.
 Activate RED in the :nml:mem:`JULES_VEGETATION::l_red`.
 
+Fire disturbance
+----------------
+
+With both :nml:mem:`JULES_VEGETATION::l_inferno` and
+:nml:mem:`JULES_VEGETATION::l_trif_fire`, RED uses INFERNO's accumulated
+per-PFT burnt fraction, multiplied by :nml:mem:`JULES_PFTPARM::fire_mort_io`.
+This is a fraction of the PFT's own area, not of the gridbox. The affected
+fraction is capped at one over the vegetation coupling timestep.
+
+Fire uses the same ``veg3_area_based_disturbance`` diagnosis as net
+land-use change (see below). Each PFT is its own group, with a cover-loss
+target of ``frac * burnt_fraction``. Mortality is uniform across the PFT's
+mass classes and capped at ``1 / dt_red``. The closed-canopy cover response
+accounts for overlapping canopies and for cover exposed when other PFTs
+burn. Coupled PFT losses are iterated to a fixed point. Unlike LUC, which
+prescribes a net cover change, the fire target is a loss relative to the
+no-fire trajectory, so a zero baseline is used. Fire is diagnosed after
+LUC, so that trajectory includes LUC mortality. Shortfalls and failure to
+converge are reported as for LUC.
+
+The diagnosis is first order: large burnt fractions may not exactly match
+the target after the step. RED's existing outflow limiter still applies.
+Fire does not affect the seed pool in this initial coupling.
+Carbon removed by this mortality follows the existing demographic litter
+pathway; fire-specific combustion, emissions and soil-carbon loss are not
+coupled by this treatment. INFERNO's diagnostic emissions are unchanged.
+Disabling either switch leaves RED's fire mortality at zero.
+
 Net land-use change
 -------------------
 

@@ -8,6 +8,9 @@
 ! [Met Office Ref SC0237]
 ! *****************************COPYRIGHT****************************************
 !
+! Some of the content of this file has been produced with the assistance of
+! Met Office Github Copilot Enterprise.
+!
 ! Code Description:
 !   Language: FORTRAN 90
 !
@@ -113,7 +116,7 @@ REAL(KIND=real_jlslsm) ::                                                      &
 
 ! New Argunets to replace USE Statements
 ! TRIF_VARS_MOD
-REAL(KIND=real_jlslsm), INTENT(OUT) :: g_burn_pft_acc(land_pts,npft)
+REAL(KIND=real_jlslsm), INTENT(IN OUT) :: g_burn_pft_acc(land_pts,npft)
 
   ! Local temporary variables used in the interactive fire code
 REAL(KIND=real_jlslsm)                        ::                               &

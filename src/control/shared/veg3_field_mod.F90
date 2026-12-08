@@ -151,6 +151,8 @@ TYPE :: veg_state_type
           ! Wood-product carbon output rates. (kg C m-2 (360d)-1)
   REAL, POINTER :: lit_c_ag_pft(:,:)
           ! LUC carbon input to wood products by PFT. (kg C m-2 (360d)-1)
+  REAL, POINTER :: g_burn_pft_acc(:,:) => NULL()
+          ! Accumulated fire-affected fraction of each PFT's own area. [1]
 
 END TYPE veg_state_type
 
@@ -245,6 +247,8 @@ TYPE :: red_state_type
   REAL, ALLOCATABLE :: crop_product_c(:,:)
               !  Crop reproduction and harvested above-ground carbon.
               !  [kg C m-2 s-1]
+  REAL, ALLOCATABLE :: mort_fire(:,:)
+              !  Fire mortality, uniform across each PFT's mass classes. [s-1]
   REAL, ALLOCATABLE ::                                                         &
     mort_luc(:,:,:),                                                           &
             ! Additional LUC mortality rate. (s-1)
@@ -269,7 +273,7 @@ TYPE :: red_state_type
               !  As above, ordered shortest-to-tallest.
 END TYPE red_state_type
 
-TYPE(veg_state_type)   :: veg_state
+TYPE(veg_state_type), SAVE :: veg_state
 TYPE(red_state_type)   :: red_state
 
 !Private by default
@@ -348,6 +352,7 @@ ALLOCATE(veg_state%wp_fast_out   ( land_pts) )
 ALLOCATE(veg_state%wp_med_out    ( land_pts) )
 ALLOCATE(veg_state%wp_slow_out   ( land_pts) )
 ALLOCATE(veg_state%lit_c_ag_pft  ( land_pts, nnpft) )
+ALLOCATE(veg_state%g_burn_pft_acc( land_pts, nnpft) )
 
 !Initialise
 veg_state%leafC(:,:)           = 0.0
@@ -398,6 +403,7 @@ veg_state%wp_fast_out(:)       = 0.0
 veg_state%wp_med_out(:)        = 0.0
 veg_state%wp_slow_out(:)       = 0.0
 veg_state%lit_c_ag_pft(:,:)    = 0.0
+veg_state%g_burn_pft_acc(:,:)  = 0.0
 
 ! RED
 
@@ -417,6 +423,7 @@ ALLOCATE(red_state%plantNumDensity    (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort               (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort_dstrb         (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%mort_luc           (land_pts, nnpft, nmasst ))
+ALLOCATE(red_state%mort_fire          (land_pts, nnpft ))
 ALLOCATE(red_state%frac_mass          (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%CAI_mass           (land_pts, nnpft, nmasst ))
 ALLOCATE(red_state%CAI_intra_mass     (land_pts, nnpft, nmasst ))
@@ -459,6 +466,7 @@ red_state%plantNumDensity(:,:,:)  = 0.0
 red_state%mort(:,:,:)             = 0.0
 red_state%mort_dstrb(:,:,:)       = 0.0
 red_state%mort_luc(:,:,:)         = 0.0
+red_state%mort_fire(:,:)          = 0.0
 red_state%frac_mass(:,:,:)        = 0.0
 red_state%CAI_mass(:,:,:)         = 0.0
 red_state%CAI_intra_mass(:,:,:)   = 0.0
@@ -552,6 +560,7 @@ DEALLOCATE(veg_state%wp_fast_out)
 DEALLOCATE(veg_state%wp_med_out)
 DEALLOCATE(veg_state%wp_slow_out)
 DEALLOCATE(veg_state%lit_c_ag_pft)
+DEALLOCATE(veg_state%g_burn_pft_acc)
 
 DEALLOCATE(red_state%plantNumDensity)
 
@@ -616,6 +625,7 @@ IF (l_red .AND. l_triffid) THEN
   veg_state%wp_med_out => trif_vars_data%wp_med_out_gb
   veg_state%wp_slow_out => trif_vars_data%wp_slow_out_gb
   veg_state%lit_c_ag_pft => trif_vars_data%lit_c_ag_pft
+  veg_state%g_burn_pft_acc => trif_vars_data%g_burn_pft_acc
   veg_state%frac        => ainfo%frac_surft
   veg_state%canht       => progs%canht_pft
   veg_state%lai         => progs%lai_pft
