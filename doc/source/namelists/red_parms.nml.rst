@@ -12,14 +12,53 @@ Net land-use change
 With :nml:mem:`JULES_VEGETATION::l_landuse`, RED applies net land-use change
 each dynamics timestep. Expansion uses bare soil before clearing natural
 vegetation; crop/pasture conversion clears the shrinking managed type.
-Abandonment leaves vegetation to compete naturally. Managed cover is not
-capped at prescribed fractions.
+All managed contractions clear the shrinking type, including abandonment,
+then natural vegetation can recover through normal recruitment and competition.
+Managed cover is not capped at prescribed fractions.
 
-Crop top-up and pasture expansion sow only the C3 or C4 type whose natural
+Crop and pasture top-up sow only the C3 or C4 type whose natural
 grass has greater carbon density per unit of its own canopy area (C3 on ties
 or if neither grass is present). Existing vegetation and seeds are retained.
 Sown carbon is an external input; cleared above-ground carbon enters wood
 products and roots enter litter.
+
+``veg3_sow_lu.F90`` diagnoses both current managed cover deficits using the
+linearised height-ordered closed-canopy response. The baseline includes
+growth, mortality, harvest and existing seed recruitment, without counting
+recruitment twice. Crop/pasture cross-cover losses are included in the coupled
+non-negative sowing solution. Germination and seed mortality share the same
+outflow limiter as the seed update. Zero gains and singular responses report
+unmet targets.
+
+``veg3_area_based_disturbance`` is reusable for prescribed vegetated-area
+losses, including fire. It accepts the cover-loss sensitivity matrix, baseline
+cover increments, priority ranks (zero excludes a PFT) and positive within-rank
+weights. LUC uses one equal-weight rank within each disturbed group, with rates
+capped at ``1 / dt_red``. Coupled crop, pasture and natural clearance accounts
+for cover exposed by the removal of other groups. Shortfalls, excess baseline
+clearance and failure to converge are reported. The diagnosis is first order
+and assumes the cohort outflow limiter is inactive; large changes need not
+produce an exact post-step target match. If disturbance mortality activates
+the seed outflow limiter, baseline recruitment also changes and a warning is
+issued.
+
+Only net crop and pasture fractions are supplied. Natural area recovery or
+clearance is inferred from their sum, with bare soil available for expansion.
+Gross swapping with unchanged fractions cannot be diagnosed. An independently
+prescribed natural change, or an additional land source/sink, requires a wider
+input interface; it must not be inferred from these two net inputs.
+
+Crop reproduction enters the existing fast-turnover product pool rather than
+the seed pool; pasture reproduction continues to supply seeds. Crops also lose
+terminal-class individuals to harvest at
+``max(g_mass(top), 0) / dmass_mass(top)``. The terminal denominator is
+``mass_cohort(top) * mclass_geom_mult``; this is the prescribed harvest scale,
+not the difference to a virtual next class. Other valid ``dmass_mass`` entries
+are ``mass_cohort(k+1) - mass_cohort(k)`` and are used for upward growth and
+downward shrinkage. Unused entries are zero. Harvest shares the cohort outflow
+limiter with growth, shrinkage and other mortality; its above-ground carbon
+enters fast products and its roots enter litter. ``mort_harvest`` reports the
+actual limited rate by PFT, applied only to the terminal crop class.
 
 ``RED_PARMS`` namelist members
 ------------------------------

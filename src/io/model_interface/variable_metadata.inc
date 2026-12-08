@@ -9941,8 +9941,21 @@ DATA metadata(768) / var_metadata(                                             &
 ! Variable type
     var_type_pft,                                                              &
 ! Long name
-    "RED carbon added to the seed pool by its minimum-density floor",         &
+    "RED carbon added to the seed pool by its minimum-density floor",          &
 ! Units
     "kg m-2 per 360days"                                                       &
+  ) /
+!-----------------------------------------------------------------------------
+! Metadata for mort_harvest
+!-----------------------------------------------------------------------------
+DATA metadata(769) / var_metadata(                                             &
+! String identifier
+    'mort_harvest',                                                            &
+! Variable type
+    var_type_pft,                                                              &
+! Long name
+    "RED actual limited harvest mortality rate in the last crop class",        &
+! Units
+    "s-1"                                                                      &
   ) /
 #endif

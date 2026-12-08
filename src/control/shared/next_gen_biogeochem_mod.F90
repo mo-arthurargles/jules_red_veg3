@@ -182,7 +182,8 @@ USE ancil_info,      ONLY: ainfo_type
 USE veg3_red_dynamic_mod,              ONLY: veg3_red_dynamic
 USE veg3_red_assimilate_parition_mod,  ONLY: veg3_red_assimilate_partition
 USE veg3_mortality_partition_mod,      ONLY: veg3_mortality_partition
-USE veg3_luc_mod,                      ONLY: veg3_mort_luc_net, veg3_sow_luc
+USE veg3_luc_mod,                      ONLY: veg3_mort_luc_net
+USE veg3_sow_lu_mod,                   ONLY: veg3_sow_luc
 USE jules_vegetation_mod,              ONLY: l_landuse
 USE woodprod_mod,                      ONLY: woodprod
 
@@ -330,7 +331,11 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   ! Estimate total mortality (baseline + disturbance + starvation) ahead of
   ! dynamics
+  red_state%mort_luc = 0.0
+  red_state%mort_seed_dstrb = 0.0
   IF (l_landuse) THEN
+    CALL veg3_mortality_partition(land_pts,nnpft,nmasst,red_parms,mort_add,    &
+      red_state)
     CALL veg3_mort_luc_net(veg3_ctrl%dt_red,veg_index_pts,veg_index,land_pts,  &
       red_parms,veg_state,red_state,mort_add)
     red_state%mort_luc(:,:,:) = mort_add(:,:,:)
@@ -355,8 +360,7 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
 
   CALL veg3_red_dynamic(                                                       &
                   !IN control vars
-                  veg3_ctrl%dt_red,veg_index_pts,veg_index,veg3_ctrl,land_pts, &
-                  nnpft,nmasst,                                                &
+                  veg3_ctrl%dt_red,veg_index_pts,veg_index,land_pts,nnpft,     &
                   !IN RED_parms
                   red_parms,                                                   &
                   !IN state
@@ -367,10 +371,11 @@ IF (asteps_since_triffid == veg3_ctrl%nstep_trif) THEN
   !Update Vegetation State
   CALL red_veg3_couple(ainfo, frac_before=frac_before,                         &
     vegC_pft_before=vegC_pft_before, luc_sow_c=red_state%luc_sow_c,            &
-    luc_c_ag=red_state%luc_c_ag)
+    luc_c_ag=red_state%luc_c_ag, crop_product_c=red_state%crop_product_c)
 
   IF (l_landuse) THEN
-    veg_state%wp_fast_in(:) = 0.0
+    veg_state%wp_fast_in(:) = SUM(red_state%crop_product_c,2)                  &
+      * rsec_per_day * 360.0
     veg_state%wp_med_in(:) = 0.0
     veg_state%wp_slow_in(:) = 0.0
     veg_state%wp_fast_out(:) = 0.0

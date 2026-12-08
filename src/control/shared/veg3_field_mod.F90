@@ -156,9 +156,12 @@ END TYPE veg_state_type
 
 ! Structure to keep the RED state variables and fields
 TYPE :: red_state_type
-  REAL, ALLOCATABLE ::                                                         &
-    mass_cohort(:,:),                                                          &
+  REAL, ALLOCATABLE :: mass_cohort(:,:)
               !  PFT plant mass tiles/classes. (kg C)
+  REAL, ALLOCATABLE :: dmass_mass(:,:)
+              !  Upward class mass interval; terminal harvest denominator.
+              !  [kg C]
+  REAL, ALLOCATABLE ::                                                         &
     ht_mass(:,:),                                                              &
               !  PFT height across plant mass. (m)
     lai_bal_mass(:,:),                                                         &
@@ -237,6 +240,11 @@ TYPE :: red_state_type
   REAL, ALLOCATABLE :: seedC_floor(:,:)
               !  Carbon added to the seed pool by its minimum-density floor.
               !  (kg C m-2 s-1)
+  REAL, ALLOCATABLE :: mort_harvest(:,:)
+              !  Actual limited crop mortality in the terminal class. [s-1]
+  REAL, ALLOCATABLE :: crop_product_c(:,:)
+              !  Crop reproduction and harvested above-ground carbon.
+              !  [kg C m-2 s-1]
   REAL, ALLOCATABLE ::                                                         &
     mort_luc(:,:,:),                                                           &
             ! Additional LUC mortality rate. (s-1)
@@ -395,6 +403,9 @@ veg_state%lit_c_ag_pft(:,:)    = 0.0
 
 ! Allocate red_data_type
 ALLOCATE(red_state%mass_cohort          (nnpft, nmasst ))
+ALLOCATE(red_state%dmass_mass           (nnpft, nmasst ))
+ALLOCATE(red_state%mort_harvest         (land_pts, nnpft ))
+ALLOCATE(red_state%crop_product_c       (land_pts, nnpft ))
 ALLOCATE(red_state%ht_mass            (nnpft, nmasst ))
 ALLOCATE(red_state%lai_bal_mass       (nnpft, nmasst ))
 ALLOCATE(red_state%crwn_area_mass     (nnpft, nmasst ))
@@ -434,6 +445,9 @@ ALLOCATE(red_state%order_mclass_asc   (npft_totmclass))
 
 ! Initialise red_data_type
 red_state%mass_cohort(:,:)          = 0.0
+red_state%dmass_mass(:,:)           = 0.0
+red_state%mort_harvest(:,:)         = 0.0
+red_state%crop_product_c(:,:)       = 0.0
 red_state%ht_mass(:,:)            = 0.0
 red_state%lai_bal_mass(:,:)       = 0.0
 red_state%crwn_area_mass(:,:)     = 0.0
@@ -868,6 +882,17 @@ DO k = 1,nmasst
   END DO
 END DO
 
+red_state%dmass_mass = 0.0
+mass_interval_pfts: DO n = 1, nnpft
+  mass_intervals: DO k = 1, red_parms%mclass(n) - 1
+    red_state%dmass_mass(n,k) = red_state%mass_cohort(n,k+1)                   &
+      - red_state%mass_cohort(n,k)
+  END DO mass_intervals
+  k = red_parms%mclass(n)
+  red_state%dmass_mass(n,k) = red_state%mass_cohort(n,k)                       &
+    * red_parms%mclass_geom_mult(n)
+END DO mass_interval_pfts
+
 ! Height-order the (PFT, mass-class) pairs once (static allometry).
 CALL veg3_canopy_height_order(nnpft, nmasst, veg3_ctrl%npft_totmclass,         &
   red_parms%mclass, red_state%ht_mass, red_state%order_pft_desc,               &
@@ -902,7 +927,7 @@ END SUBROUTINE veg3_field_init
 !-----------------------------------------------------------------------------
 
 SUBROUTINE red_veg3_couple(ainfo, frac_before, vegC_pft_before, luc_sow_c,     &
-                           luc_c_ag)
+                           luc_c_ag, crop_product_c)
 !-----------------------------------------------------------------------------
 ! Main coupling routine to aggregate between mass tiles to pft properties
 ! provides diagnostics and the main coupling fields back to JULES
@@ -929,6 +954,8 @@ REAL, INTENT(IN), OPTIONAL :: luc_sow_c(land_pts,nnpft)
         ! LUC seed carbon input rate by PFT. (kg C m-2 s-1)
 REAL, INTENT(IN), OPTIONAL :: luc_c_ag(land_pts,nnpft)
         ! Above-ground LUC carbon sent to wood products. (kg C m-2 s-1)
+REAL, INTENT(IN), OPTIONAL :: crop_product_c(land_pts,nnpft)
+        ! Crop carbon transferred to fast products. [kg C m-2 s-1]
 
 !Local
 INTEGER :: l,n  ! Index variables.
@@ -1059,6 +1086,9 @@ DO n = 1,nnpft
 
       ! Include all demographic and seed losses through the actual
       ! whole-population carbon change.
+      IF (PRESENT(crop_product_c)) THEN
+        luc_c_ag_rate = luc_c_ag_rate + crop_product_c(l,n)
+      END IF
       CALL litCpft_implicit(npp_pft_gb, veg_state%frac(l,n),                   &
         vegC_pft_old(l,n), vegC_pft_new, veg3_ctrl%dt_red,                     &
         luc_c_ag_rate, red_state%litC_store(l,n), veg_state%litCpft(l,n))

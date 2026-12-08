@@ -753,6 +753,10 @@ CASE ( 'seedC_floor' )
   cube_land = cube_from_array(red_state%seedC_floor * secs_per_360days)
   cube = map_from_land(cube_land)
 
+CASE ( 'mort_harvest' )
+  cube_land = cube_from_array(red_state%mort_harvest)
+  cube = map_from_land(cube_land)
+
 CASE ( 'fprf' )
   IF ( nsoilt == 1) THEN
     cube_land = cube_from_array(sf_diag%fprf)

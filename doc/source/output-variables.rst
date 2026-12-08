@@ -673,6 +673,7 @@ Vegetation carbon and related fluxes
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``seedC_in``             | Reproductive carbon entering the RED seed pool, per gridbox area                                  | npft       |
 |                          | (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ).                                                         |            |
+|                          | Includes external sowing; natural crop reproduction goes to fast products instead.               |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``seedC_out``            | Seed carbon germinating into recruits, per gridbox area (kg m\ :sup:`-2` (360 days)\ :sup:`-1` ). | npft       |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
@@ -690,6 +691,9 @@ Vegetation carbon and related fluxes
 |                          | ( kg s\ :sup:`-1` ).                                                                              |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``mort_starv``           | Carbon-starvation mortality rate, part of the disturbance mortality ( s\ :sup:`-1` ).             | npft,nmasst|
++--------------------------+---------------------------------------------------------------------------------------------------+------------+
+| ``mort_harvest``         | Actual outflow-limited harvest mortality in the terminal crop class ( s\ :sup:`-1` ).              | npft       |
+|                          | Zero for non-crop PFTs; harvest is additional to ``mort`` and shares the cohort outflow limiter.   |            |
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
 | ``mort``                 | Total mortality rate: baseline plus disturbance ( s\ :sup:`-1` ).                                 | npft,nmasst|
 +--------------------------+---------------------------------------------------------------------------------------------------+------------+
