@@ -36,11 +36,12 @@ from ``mass_seed`` up to ``mass_small``, then the remaining classes from
 ``mass_small`` to ``mass_max``. By default ``mass_small = mass_seed`` and
 ``mclass_below_small = 0``, giving a single geometric series from
 ``mass_seed`` to ``mass_max``; a PFT with one class uses ``mass_seed`` only.
-Below ``mass_small`` the leaf, fine-root and woody fractions of plant mass
-are held at their values at ``mass_small``; height, crown area, balanced LAI
-and growth scaling keep their power laws. Initialisation rejects negative
-woody carbon at any active mass class after subtracting leaf and fine-root
-carbon from total plant mass.
+Below ``mass_small`` the leaf, fine-root and woody fractions of individual
+carbon mass are held at their values at ``mass_small``, independently of
+the mass-class spacing. Height, crown area, balanced LAI and growth
+scaling keep their power laws. Initialisation rejects negative woody
+carbon at or above ``mass_small``, and a combined leaf and fine-root
+fraction of at least one at ``mass_small``.
 
 Existing inputs must rename ``mass0`` to ``mass_ref``, ``massi`` to
 ``mass_max``, ``crwn_area0`` to ``crwn_area_ref``, ``height0`` to
@@ -124,12 +125,11 @@ mass grid and allometry. Replace ``tau_seed_h`` with ``tau_seed_l``.
    :type: real(npft)
    :default: :nml:mem:`mass_seed`
 
-   PFT seedling mass class (kg C) at which normal geometric spacing between
-   mass classes, and the physical scaling and allometric laws for the
-   leaf, fine-root and woody partition, apply. Classes between
-   :nml:mem:`mass_seed` and ``mass_small`` hold the leaf, fine-root and
-   woody fractions of plant mass at their ``mass_small`` values, so leaf
-   carbon there is not exactly consistent with ``lma`` and balanced LAI.
+   PFT seedling mass class (kg C) at which the geometric spacing changes.
+   Below ``mass_small`` the leaf, fine-root and woody fractions of
+   individual mass are held at their ``mass_small`` values, so leaf
+   carbon there departs from consistency with ``lma``, balanced LAI and
+   crown area.
    Must satisfy ``mass_seed < mass_small <= mass_ref`` (and
    ``mass_small <= mass_max``) when :nml:mem:`mclass_below_small` is
    positive, and equal :nml:mem:`mass_seed` when it is zero.

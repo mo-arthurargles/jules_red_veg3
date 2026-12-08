@@ -793,23 +793,12 @@ INTEGER, INTENT(IN) :: nnpft, nmasst
 
 INTEGER :: n,k
 INTEGER :: errorstatus
-REAL :: leaf_frac_small(nnpft)
-              ! Leaf carbon fraction of total plant mass at mass_small; fine
-              ! root uses the same fraction. [kg C kg C-1]
-CHARACTER(LEN=100) :: message_text
+REAL :: leaf_frac_small
+              ! Leaf fraction of individual mass at mass_small. [kg C kg C-1]
+CHARACTER(LEN=200) :: message_text
 CHARACTER(LEN=*), PARAMETER :: RoutineName='VEG3_RED_SET_FIELDS'
 
 !End of header
-
-! Leaf/fine-root/wood ratios below mass_small are held at their mass_small
-! values, so wood stays non-negative where leaf and crown allometries
-! (phi_l + phi_a < 1) would otherwise exceed the plant mass.
-DO n = 1,nnpft
-  leaf_frac_small(n) = cmass * lma(n) * red_parms%lai_bal_ref(n)               &
-    * red_parms%crwn_area_ref(n)                                               &
-    * (red_parms%mass_small(n) / red_parms%mass_ref(n))                        &
-    ** (red_parms%phi_l(n) + red_parms%phi_a(n)) / red_parms%mass_small(n)
-END DO
 
 ! Setup Allometry
 DO k = 1,nmasst
@@ -840,11 +829,26 @@ DO k = 1,nmasst
       ! Individual leaf/fine-root/wood carbon mass within this mass class,
       ! partitioned out of the individual's total mass (mass_cohort). Fine
       ! root mass is assumed equal to leaf mass (as for the PFT-area-mean
-      ! leafC/rootC previously calculated directly from lai_bal). Below
-      ! mass_small the partition uses the mass_small ratios, so leaf mass
-      ! departs from lma * lai_bal_mass * crwn_area_mass there.
+      ! leafC/rootC previously calculated directly from lai_bal).
       IF (k <= red_parms%mclass_below_small(n)) THEN
-        red_state%leaf_mass(n,k) = leaf_frac_small(n)                          &
+        ! Below mass_small, hold pool fractions at their mass_small values.
+        leaf_frac_small = cmass * lma(n)                                       &
+          * red_parms%lai_bal_ref(n)                                           &
+          * (red_parms%mass_small(n) / red_parms%mass_ref(n))                  &
+          ** red_parms%phi_l(n)                                                &
+          * red_parms%crwn_area_ref(n)                                         &
+          * (red_parms%mass_small(n) / red_parms%mass_ref(n))                  &
+          ** red_parms%phi_a(n)                                                &
+          / red_parms%mass_small(n)
+        IF (2.0 * leaf_frac_small >= 1.0) THEN
+          errorstatus = 102
+          WRITE(message_text, '(A,I0,A,ES12.5,A,ES12.5)')                      &
+            'Leaf plus fine-root fraction must be < 1 for pft=', n,            &
+            ', mass_small=', red_parms%mass_small(n),                          &
+            ', 2*leaf_frac_small=', 2.0 * leaf_frac_small
+          CALL ereport(RoutineName, errorstatus, message_text)
+        END IF
+        red_state%leaf_mass(n,k) = leaf_frac_small                             &
           * red_state%mass_cohort(n,k)
       ELSE
         red_state%leaf_mass(n,k) = cmass * lma(n)                              &
